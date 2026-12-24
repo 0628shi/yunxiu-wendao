@@ -84,16 +84,16 @@ test("app.js 引用的静态与模板 ID 都真实存在", () => {
   assert.ok(referenced.size > 15);
 });
 
-test("界面动作都有处理分支；四个页签的入口和容器对应", () => {
+test("界面动作都有处理分支；五个页签的入口和容器对应", () => {
   const actions = new Set([...(html + appJs).matchAll(/data-action=["']([a-z-]+)["']/g)].map((m) => m[1]));
   const handled = new Set([...appJs.matchAll(/case "([a-z-]+)":/g)].map((m) => m[1]));
   // data-action 的按钮若由属性选择器动态匹配，也同样在 switch 中处理。
   for (const action of actions) assert.ok(handled.has(action), `动作 ${action} 没有处理分支`);
-  for (const tab of ["practice", "scrolls", "cave", "travel"]) {
+  for (const tab of ["practice", "scrolls", "cave", "travel", "adventure"]) {
     assert.ok(html.includes(`data-page="${tab}"`), "缺少页面 " + tab);
     assert.ok(html.includes(`data-tab="${tab}"`), "缺少导航 " + tab);
   }
-  assert.equal((html.match(/class="nav-btn/g) || []).length, 4);
+  assert.equal((html.match(/class="nav-btn/g) || []).length, 5);
 });
 
 test("WebView 83 兼容：未使用 inset 简写，并为旧内核补充了 flex 间距", () => {

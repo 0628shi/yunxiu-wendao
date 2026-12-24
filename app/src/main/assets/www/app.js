@@ -7,7 +7,7 @@
   var Game = E.Game;
 
   var SAVE_KEY = "yunxiu-wendao-save-v1";
-  var APP_VERSION = "1.0.0";
+  var APP_VERSION = "1.1.0";
   var JOURNAL_VISIBLE = 20;
   var app = {
     state: null,
@@ -22,6 +22,8 @@
     toastTimer: null,
     resetTimer: null,
     resetArmed: false,
+    adventureMode: "adventure",
+    originDraft: null,
     sound: null
   };
 
@@ -243,6 +245,19 @@
         this.tone(seq[i], i * 0.13, 0.78, 0.032 - i * 0.003, i > 1 ? "sine" : "triangle");
         this.tone(seq[i] / 2, i * 0.13, 0.6, 0.012, "sine");
       }
+    },
+    clash: function () {
+      this.tone(196, 0, 0.24, 0.028, "triangle");
+      this.tone(146.83, 0.055, 0.3, 0.022, "sine");
+    },
+    battleWin: function () {
+      this.tone(392, 0, 0.3, 0.028, "triangle");
+      this.tone(523.25, 0.1, 0.4, 0.024, "sine");
+      this.tone(659.25, 0.2, 0.55, 0.02, "sine");
+    },
+    battleLose: function () {
+      this.tone(246.94, 0, 0.42, 0.025, "sine");
+      this.tone(196, 0.12, 0.5, 0.02, "triangle");
     }
   };
 
@@ -289,6 +304,11 @@
   }
   function closeModal() {
     if (!app.modalOpen) return;
+    if (app.modalKind === "origin" && app.state && !app.state.traits.chosen) {
+      toast("先择一词条，再启道途");
+      announce("请先选择一枚本命词条。");
+      return;
+    }
     if (app.resetTimer) { window.clearTimeout(app.resetTimer); app.resetTimer = null; }
     app.resetArmed = false;
     byId("modalRoot").innerHTML = "";
@@ -299,6 +319,10 @@
     app.pendingOffline = null;
     if (pending) {
       openOfflineModal(pending);
+      return;
+    }
+    if (app.state && !app.state.traits.chosen) {
+      openOriginModal(true);
       return;
     }
     if (app.lastFocus && document.documentElement.contains(app.lastFocus) && !app.lastFocus.disabled) {
@@ -408,11 +432,14 @@
     app.now = now;
     app.pendingOffline = null;
     app.tab = "practice";
+    app.adventureMode = "adventure";
+    app.originDraft = null;
     renderAll();
     switchTab("practice", false);
     writeSave();
     toast("前尘已散，重新入山");
     announce("已重修。当前境界炼气一层。");
+    openOriginModal(true);
   }
 
   function offlineNotes(summary) {
@@ -461,6 +488,7 @@
       '<div class="ceremony-rule" aria-hidden="true"><span></span></div>' +
       '<p class="ceremony-quote">' + escapeHtml(realm.quote) + '</p>' +
       '<div class="ceremony-meta"><svg class="icon" aria-hidden="true"><use href="#icon-check"></use></svg>' + escapeHtml(meta) + '</div>' +
+      (result.attrPoints ? '<div class="ceremony-reward">根骨所得 · 属性点 +' + result.attrPoints + '</div>' : '') +
       '<button class="primary-btn" type="button" data-action="close-modal" data-autofocus>' + (final ? "谨记此心" : "继续修行") + '</button>';
     var shell = modalShell("ceremony", "ceremonyTitle", "breakthrough-modal", body, { noClose: false });
     openModal(shell, "ceremony");
@@ -484,7 +512,7 @@
 
   /* ---------- 页签 ---------- */
   function switchTab(name, focus) {
-    if (["practice", "scrolls", "cave", "travel"].indexOf(name) < 0) name = "practice";
+    if (["practice", "scrolls", "cave", "travel", "adventure"].indexOf(name) < 0) name = "practice";
     app.tab = name;
     $all(".page").forEach(function (page) { page.hidden = page.getAttribute("data-page") !== name; });
     $all(".nav-btn").forEach(function (btn) {
@@ -526,10 +554,11 @@
     }).join("");
   }
 
-  function lockedView(kind, iconId, title, copy) {
+  function lockedView(kind, iconId, title, copy, badgeOverride) {
+    var badge = badgeOverride || (kind === "cave" ? "炼气二层开启" : "炼气三层开启");
     return '<div class="locked-view">' +
       '<div class="locked-art"><svg class="icon" aria-hidden="true"><use href="#' + iconId + '"></use></svg></div>' +
-      '<span class="locked-badge"><svg class="icon" aria-hidden="true"><use href="#icon-lock"></use></svg>' + (kind === "cave" ? "炼气二层开启" : "炼气三层开启") + '</span>' +
+      '<span class="locked-badge"><svg class="icon" aria-hidden="true"><use href="#icon-lock"></use></svg>' + escapeHtml(badge) + '</span>' +
       '<h2>' + escapeHtml(title) + '</h2>' +
       '<p>' + escapeHtml(copy) + '</p>' +
       '<button class="ink-btn" type="button" data-action="switch-tab" data-tab="practice">回庐静修</button>' +
@@ -724,6 +753,503 @@
       '</div>' +
       '<div class="travel-section-title"><h3>道途纪事</h3><span>近事二十则</span></div>' +
       '<div class="journal-list" id="journalList">' + journalHtml() + '</div>';
+  }
+
+  /* ---------- 历练：角色属性、山外除祟、宗门大比 ---------- */
+  function fmtPct(value, digits) {
+    return (value * 100).toFixed(digits === undefined ? 1 : digits).replace(/\.0+$/, "") + "%";
+  }
+  function fmtMult(value) {
+    return String(Number(value.toFixed(2)));
+  }
+  function pointsLabel(points) {
+    return points > 0 ? "可分配 " + fmtInt(points) + " 点" : "暂无空闲点";
+  }
+
+  function characterCardHtml() {
+    var s = app.state;
+    var trait = Game.getTrait(s);
+    var combat = Game.getCombatStats(s);
+    var title = Game.getPlayerTitle(s);
+    var tiles = E.ATTR_KEYS.map(function (key) {
+      var def = E.ATTRS[key];
+      return '<div class="attr-tile">' +
+        '<span class="attr-glyph" aria-hidden="true">' + def.glyph + '</span>' +
+        '<div class="attr-copy">' +
+          '<small>' + def.name + '</small>' +
+          '<strong data-adv-attr="' + key + '">' + combat.attrs[key] + '</strong>' +
+          '<em>' + def.short + '</em>' +
+        '</div>' +
+        '<button class="attr-plus" type="button" data-action="allocate-attr" data-attr="' + key + '"' +
+          ' aria-label="为' + def.name + '分配一点属性" title="' + escapeHtml(def.per) + '"' +
+          (s.attrs.free > 0 ? "" : " disabled") + '>+</button>' +
+      '</div>';
+    }).join("");
+    return '<section class="adventurer-card" aria-label="修士属性与战斗面板">' +
+      '<div class="adventurer-head">' +
+        '<div>' +
+          '<p class="eyebrow">修士 · ' + escapeHtml(title) + '</p>' +
+          '<h3>' + (trait ? escapeHtml(trait.name) : "本命未定") + '</h3>' +
+          '<p class="adventurer-sub">' + (trait ? '本命词条 · ' + escapeHtml(trait.summary) : "尚未择定本命词条") + '</p>' +
+        '</div>' +
+        '<span class="points-chip' + (s.attrs.free > 0 ? " has-points" : "") + '" data-adv-points>' + pointsLabel(s.attrs.free) + '</span>' +
+      '</div>' +
+      '<div class="attr-grid">' + tiles + '</div>' +
+      '<div class="adventurer-foot">' +
+        '<span class="combat-summary">气血 ' + combat.maxHp + ' · 攻击 ' + combat.attack + ' · 护体 ' + combat.defense +
+          ' · 会心 ' + fmtPct(combat.critChance) + ' · 闪避 ' + fmtPct(combat.dodge) + '</span>' +
+        '<span class="trait-chip">' + (trait ? '会心伤害 ×' + fmtMult(combat.critMult) : "词条未定") + '</span>' +
+      '</div>' +
+    '</section>';
+  }
+
+  function adventureSubnavHtml(s) {
+    var stats = Game.getStats(s);
+    var modes = [
+      { id: "adventure", label: "山外除祟", count: stats.adventureClears + "/" + E.ADVENTURES.length },
+      { id: "sect", label: "宗门大比", count: stats.sectClears + "/" + E.SECT_TIERS.length }
+    ];
+    return '<div class="subnav" role="group" aria-label="历练玩法">' + modes.map(function (mode) {
+      var active = app.adventureMode === mode.id;
+      return '<button class="subnav-btn' + (active ? " is-active" : "") + '" type="button" data-action="adventure-mode" data-mode="' + mode.id + '" aria-pressed="' + (active ? "true" : "false") + '">' +
+        '<span>' + mode.label + '</span><span class="subnav-count">' + mode.count + '</span>' +
+      '</button>';
+    }).join("") + '</div>';
+  }
+
+  function chapterRouteHtml(chapter, progress, active) {
+    return chapter.encounters.map(function (encounter, index) {
+      var reached = index < progress;
+      var current = active && index === progress;
+      var cls = reached ? " is-done" : (current ? " is-current" : "");
+      return '<span class="route-node' + cls + '">' +
+        '<span class="route-dot" aria-hidden="true">' + (reached ? "✓" : index + 1) + '</span>' +
+        '<span class="route-name">' + escapeHtml(encounter.name) + '</span>' +
+      '</span>';
+    }).join("");
+  }
+
+  function chapterCardHtml(chapter) {
+    var s = app.state;
+    var status = Game.getAdventureStatus(s, chapter.id);
+    var numeral = ["壹", "贰", "叁", "肆", "伍", "陆"][chapter.index] || String(chapter.index + 1);
+    var cardClass = status.completed ? "is-complete" : (status.canChallenge ? "is-current" : "is-locked");
+    var statusClass = status.completed ? " is-done" : (status.lockedReason ? " is-locked" : "");
+    var statusLabel = status.completed ? "已了结" :
+      (status.lockedReason === "previous" ? "先了结前章" : (status.lockedReason === "realm" ? "未启" : (status.progress > 0 ? status.progress + " / " + status.total : "待启")));
+    var reward = chapter.reward;
+    var rewardText = status.completed
+      ? "已得 · 属性点 +" + reward.attrPoints + " · 灵气 +" + fmtInt(reward.qi) + " · 青元草 +" + fmtInt(reward.herbs)
+      : "首通 · <strong>属性点 +" + reward.attrPoints + "</strong> · 灵气 +" + fmtInt(reward.qi) + " · 青元草 +" + fmtInt(reward.herbs);
+    var btnLabel;
+    var canClick = status.canChallenge;
+    if (status.completed) btnLabel = "已了结";
+    else if (status.lockedReason === "realm") btnLabel = E.REALMS[chapter.unlockStage].name + "开启";
+    else if (status.lockedReason === "previous") btnLabel = "先了结前章";
+    else btnLabel = status.progress === 0 ? "入山探祟" : "再战一场";
+    return '<article class="card chapter-card ' + cardClass + '" data-chapter-card="' + chapter.id + '">' +
+      '<div class="chapter-head">' +
+        '<span class="chapter-seal" aria-hidden="true"><small>山外</small><span>' + numeral + '</span></span>' +
+        '<div class="chapter-title-wrap">' +
+          '<p class="eyebrow">' + escapeHtml(chapter.volume + ' · ' + chapter.subtitle) + '</p>' +
+          '<div class="chapter-title-row"><h3>' + escapeHtml(chapter.title) + '</h3><span class="chapter-status' + statusClass + '">' + statusLabel + '</span></div>' +
+          '<p class="chapter-intro">' + escapeHtml(chapter.intro) + '</p>' +
+        '</div>' +
+      '</div>' +
+      '<div class="chapter-route" aria-label="本章三战">' + chapterRouteHtml(chapter, status.progress, !status.lockedReason) + '</div>' +
+      '<div class="chapter-foot">' +
+        '<span class="chapter-reward">' + rewardText + '</span>' +
+        '<button class="chapter-btn" type="button"' +
+          (canClick ? ' data-action="open-adventure" data-chapter="' + chapter.id + '"' : " disabled") + '>' + btnLabel + '</button>' +
+      '</div>' +
+    '</article>';
+  }
+
+  function sectCardHtml(tier) {
+    var s = app.state;
+    var status = Game.getSectStatus(s, tier.id);
+    var numeral = ["壹", "贰", "叁", "肆", "伍"][tier.index] || String(tier.index + 1);
+    var cardClass = status.completed ? "is-complete" : (status.canChallenge ? "is-current" : "is-locked");
+    var statusClass = status.completed ? " is-done" : (status.lockedReason ? " is-locked" : "");
+    var statusLabel = status.completed ? "已夺魁" :
+      (status.lockedReason === "previous" ? "先夺前魁" : (status.lockedReason === "realm" ? "未启" : (status.progress > 0 ? status.progress + " / " + status.total : "待启")));
+    var reward = tier.reward;
+    var rewardText = status.completed
+      ? "已得 · 称号「" + escapeHtml(tier.title) + "」 · 灵气 +" + fmtInt(reward.qi) + " · 青元草 +" + fmtInt(reward.herbs)
+      : "首夺魁 · <strong>属性点 +" + reward.attrPoints + "</strong> · 灵气 +" + fmtInt(reward.qi) + " · 青元草 +" + fmtInt(reward.herbs);
+    var btnLabel;
+    var canClick = status.canChallenge;
+    if (status.completed) btnLabel = "已夺魁";
+    else if (status.lockedReason === "realm") btnLabel = E.REALMS[tier.unlockStage].name + "开启";
+    else if (status.lockedReason === "previous") btnLabel = "先夺前魁";
+    else btnLabel = status.progress === 0 ? "登台切磋" : "再登擂台";
+    return '<article class="card chapter-card ' + cardClass + '" data-sect-card="' + tier.id + '">' +
+      '<div class="chapter-head">' +
+        '<span class="chapter-seal" aria-hidden="true"><small>擂台</small><span>' + numeral + '</span></span>' +
+        '<div class="chapter-title-wrap">' +
+          '<p class="eyebrow">青岚宗 · 三场</p>' +
+          '<div class="chapter-title-row"><h3>' + escapeHtml(tier.name) + '</h3><span class="chapter-status' + statusClass + '">' + statusLabel + '</span></div>' +
+          '<p class="chapter-intro">' + escapeHtml(tier.intro) + '</p>' +
+        '</div>' +
+      '</div>' +
+      '<div class="chapter-route" aria-label="擂台三场">' + chapterRouteHtml({ encounters: tier.opponents }, status.progress, !status.lockedReason) + '</div>' +
+      '<div class="chapter-foot">' +
+        '<span class="chapter-reward">' + rewardText + '</span>' +
+        '<button class="chapter-btn" type="button"' +
+          (canClick ? ' data-action="open-sect" data-tier="' + tier.id + '"' : " disabled") + '>' + btnLabel + '</button>' +
+      '</div>' +
+    '</article>';
+  }
+
+  function buildAdventure() {
+    var root = byId("adventureContent");
+    if (!root) return;
+    var s = app.state;
+    var stats = Game.getStats(s);
+    var panel;
+    if (app.adventureMode === "sect") {
+      panel = s.realm < 2
+        ? lockedView("cave", "icon-cave", "宗门擂台，尚待启程", "破入炼气三层，可登台与青岚宗同门切磋。五座擂台、点到为止；首夺魁各得一枚属性点与一个宗门称号。", "炼气三层开启")
+        : '<div class="sect-list">' + E.SECT_TIERS.map(sectCardHtml).join("") + '</div>' +
+          (stats.sectClears >= E.SECT_TIERS.length ? '<div class="finished-note"><strong>五擂留名</strong><p>长老令已入囊中，青岚宗藏经阁从此为你敞开。山高水长，仍可回庐静修。</p></div>' : "");
+    } else {
+      panel = s.realm < 1
+        ? lockedView("cave", "icon-adventure", "山外有祟，尚待出庐", "破入炼气二层，便可循着松针上的妖气下山历练。每一卷三战，首通了结可得一枚属性点；战斗不伤性命，可从容再来。", "炼气二层开启")
+        : '<div class="chapter-list">' + E.ADVENTURES.map(chapterCardHtml).join("") + '</div>' +
+          (stats.adventureClears >= E.ADVENTURES.length ? '<div class="finished-note"><strong>六卷皆了</strong><p>山外再无祟，心门已自开。可往宗门擂台一展所学，或回庐静修。</p></div>' : "");
+    }
+    root.innerHTML =
+      '<header class="page-heading">' +
+        '<p class="eyebrow">山外山 · 剑下道</p>' +
+        '<h2>历练</h2>' +
+        '<p class="page-lede">山外有祟，宗内有擂。以战证道，点到为止；败者不折修为，只当多认得一位对手。</p>' +
+      '</header>' +
+      characterCardHtml() +
+      adventureSubnavHtml(s) +
+      panel +
+      '<div class="stat-grid three" aria-label="历练小计">' +
+        '<div class="stat-cell"><span>山外了结</span><strong>' + stats.adventureClears + ' / ' + E.ADVENTURES.length + '</strong></div>' +
+        '<div class="stat-cell"><span>宗门夺魁</span><strong>' + stats.sectClears + ' / ' + E.SECT_TIERS.length + '</strong></div>' +
+        '<div class="stat-cell"><span>斗法胜场</span><strong>' + fmtInt(stats.adventureWins + stats.sectWins) + ' 场</strong></div>' +
+      '</div>';
+  }
+
+  function updateAdventureLive() {
+    var s = app.state;
+    var badge = byId("advBadge");
+    if (badge) {
+      var show = !!(s.traits.chosen && s.attrs.free > 0);
+      badge.hidden = !show;
+      if (show) setText(badge, fmtInt(s.attrs.free));
+    }
+  }
+
+  /* ---------- 开局择词条 ---------- */
+  function safeOriginDraft() {
+    var s = app.state;
+    if (!app.originDraft) app.originDraft = { traitId: null, alloc: {} };
+    var draft = app.originDraft;
+    if (!draft.alloc || typeof draft.alloc !== "object") draft.alloc = {};
+    if (draft.traitId && s.traits.offered.indexOf(draft.traitId) < 0) draft.traitId = null;
+    var remaining = s.attrs.free;
+    var total = 0;
+    E.ATTR_KEYS.forEach(function (key) {
+      var value = Math.floor(Number(draft.alloc[key] || 0));
+      if (!isFinite(value) || value < 0) value = 0;
+      total += value;
+    });
+    if (total > s.attrs.free) {
+      remaining = s.attrs.free;
+      E.ATTR_KEYS.forEach(function (key) {
+        var value = Math.floor(Number(draft.alloc[key] || 0));
+        if (!isFinite(value) || value < 0) value = 0;
+        draft.alloc[key] = Math.min(value, remaining);
+        remaining -= draft.alloc[key];
+      });
+    } else {
+      E.ATTR_KEYS.forEach(function (key) { draft.alloc[key] = Math.floor(Number(draft.alloc[key] || 0)); });
+      remaining = s.attrs.free - total;
+    }
+    return { draft: draft, remaining: remaining };
+  }
+
+  function originTraitCardHtml(trait, selected, first) {
+    return '<button class="trait-card' + (selected ? " is-selected" : "") + '" type="button" data-action="choose-origin-trait" data-trait="' + trait.id + '" aria-pressed="' + (selected ? "true" : "false") + '"' +
+        (first && !selected ? " data-autofocus" : "") + '>' +
+      '<span class="trait-glyph" aria-hidden="true">' + trait.glyph + '</span>' +
+      '<span class="trait-copy">' +
+        '<span class="trait-name-row"><strong>' + escapeHtml(trait.name) + '</strong><em>' + escapeHtml(trait.summary) + '</em></span>' +
+        '<span class="trait-desc">' + escapeHtml(trait.desc) + '</span>' +
+        '<span class="trait-flavor">' + escapeHtml(trait.flavor) + '</span>' +
+      '</span>' +
+      '<span class="trait-pick" aria-hidden="true">✓</span>' +
+    '</button>';
+  }
+
+  function originAttrRowHtml(key, allocations, remaining) {
+    var def = E.ATTRS[key];
+    var value = allocations[key] || 0;
+    return '<div class="origin-attr-row">' +
+      '<span class="origin-attr-glyph" aria-hidden="true">' + def.glyph + '</span>' +
+      '<div class="origin-attr-copy"><strong>' + def.name + '</strong><span>' + escapeHtml(def.per) + '</span></div>' +
+      '<div class="origin-stepper">' +
+        '<button type="button" data-action="origin-attr" data-attr="' + key + '" data-delta="-1" aria-label="从' + def.name + '移回一点"' + (value <= 0 ? " disabled" : "") + '>−</button>' +
+        '<strong data-origin-attr-value="' + key + '">' + value + '</strong>' +
+        '<button type="button" data-action="origin-attr" data-attr="' + key + '" data-delta="1" aria-label="为' + def.name + '分配一点"' + (remaining <= 0 ? " disabled" : "") + '>＋</button>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function openOriginModal(resetDraft, focusAttr, focusDelta) {
+    var s = app.state;
+    if (s.traits.chosen) { app.originDraft = null; return; }
+    if (resetDraft) app.originDraft = { traitId: null, alloc: {} };
+    var safe = safeOriginDraft();
+    var draft = safe.draft;
+    var remaining = safe.remaining;
+    var selected = draft.traitId ? E.TRAIT_BY_ID[draft.traitId] : null;
+    var hasSelection = !!selected;
+    var firstUnselected = false;
+    var cards = s.traits.offered.map(function (id) {
+      var isSelected = draft.traitId === id;
+      var isFirst = !firstUnselected && !hasSelection;
+      if (isFirst) firstUnselected = true;
+      return originTraitCardHtml(E.TRAIT_BY_ID[id], isSelected, isFirst);
+    }).join("");
+    var rows = E.ATTR_KEYS.map(function (key) { return originAttrRowHtml(key, draft.alloc, remaining); }).join("");
+    var body =
+      '<p class="modal-kicker">初入山门 · 本命缘法</p>' +
+      '<h2 id="originTitle">择一词条，定此世根骨</h2>' +
+      '<p class="modal-lede">六道缘法，只取其一。词条一经择定便伴你走到天门之前；初始五点根骨，可在此分派，也可留待日后在「历练」页再加。</p>' +
+      '<div class="origin-traits" role="group" aria-label="本命词条三选一">' + cards + '</div>' +
+      '<div class="origin-alloc">' +
+        '<div class="origin-alloc-head">' +
+          '<div><p class="eyebrow">初始根骨 · 自由属性点</p><h3>五点根骨，随你分派</h3></div>' +
+          '<div class="origin-remaining"><strong data-origin-remaining>' + remaining + '</strong><span>点未分配</span></div>' +
+        '</div>' +
+        '<p class="origin-alloc-hint">体魄主气血与护体，灵性主攻击，神识主会心，身法主闪避。现在不分配也没关系，加点不消耗灵气与修为。</p>' +
+        '<div class="origin-attr-list">' + rows + '</div>' +
+      '</div>' +
+      '<div class="origin-actions">' +
+        '<span class="origin-selected" data-origin-selected>' + (selected ? '已择「' + escapeHtml(selected.name) + '」 · ' + escapeHtml(selected.summary) : '三选一；词条一经选定不可更改') + '</span>' +
+        '<button class="primary-btn" type="button" data-action="confirm-origin"' + (hasSelection ? "" : " disabled") + '>' + (hasSelection ? "以此因缘入山" : "先择一词条") + '</button>' +
+      '</div>';
+    openModal(modalShell("origin", "originTitle", "origin-modal", body, { noClose: true }), "origin");
+    window.setTimeout(function () {
+      var target = null;
+      if (focusAttr) {
+        var dir = focusDelta > 0 ? 1 : -1;
+        target = $('#modalRoot [data-action="origin-attr"][data-attr="' + focusAttr + '"][data-delta="' + dir + '"]');
+        if (!target || target.disabled) target = $('#modalRoot [data-action="origin-attr"][data-attr="' + focusAttr + '"][data-delta="' + (-dir) + '"]');
+      }
+      if (!target || target.disabled) {
+        target = $('#modalRoot .trait-card[aria-pressed="true"]') || $('#modalRoot .trait-card[data-autofocus]') || $('#modalRoot .origin-actions .primary-btn:not(:disabled)') || modalFocusable()[0];
+      }
+      if (target && !target.disabled) {
+        try { target.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
+      }
+    }, 75);
+  }
+
+  function chooseOriginTrait(button) {
+    if (!app.originDraft) app.originDraft = { traitId: null, alloc: {} };
+    var id = button.getAttribute("data-trait");
+    if (!E.TRAIT_BY_ID[id]) return;
+    app.originDraft.traitId = id;
+    Sound.tap();
+    vibrate(8);
+    openOriginModal(false);
+  }
+
+  function adjustOriginAttr(button) {
+    var s = app.state;
+    var attr = button.getAttribute("data-attr");
+    var delta = Number(button.getAttribute("data-delta"));
+    if (!E.ATTRS[attr] || (delta !== 1 && delta !== -1)) return;
+    var safe = safeOriginDraft();
+    var draft = safe.draft;
+    if (delta > 0 && safe.remaining <= 0) return;
+    if (delta < 0 && (draft.alloc[attr] || 0) <= 0) return;
+    draft.alloc[attr] = (draft.alloc[attr] || 0) + delta;
+    Sound.tap();
+    vibrate(5);
+    openOriginModal(false, attr, delta);
+  }
+
+  function doConfirmOrigin() {
+    var safe = safeOriginDraft();
+    var draft = safe.draft;
+    if (!draft.traitId) {
+      toast("先在三道缘法中择其一");
+      return;
+    }
+    var now = Date.now();
+    var res = Game.confirmOrigin(app.state, draft.traitId, draft.alloc, now);
+    if (!res.ok) {
+      toast(res.reason === "points" ? "初始属性点不足" : "请重新选择词条与属性");
+      openOriginModal(true);
+      return;
+    }
+    app.originDraft = null;
+    app.dirty = true;
+    Sound.battleWin();
+    vibrate(24);
+    writeSave();
+    closeModal();
+    renderAll();
+    updateLive(now);
+    announce("本命词条已定：" + res.trait.name + "。" + res.trait.desc);
+    toast("本命已定 · " + res.trait.name + (res.remaining > 0 ? " · 尚余 " + res.remaining + " 点可分配" : ""));
+  }
+
+  function doAllocateAttr(button) {
+    var attr = button.getAttribute("data-attr");
+    var now = Date.now();
+    var res = Game.allocateAttr(app.state, attr, 1);
+    if (!res.ok) {
+      if (res.reason === "points") toast("属性点已用尽，待破境或历练再得");
+      else if (res.reason === "origin") openOriginModal(true);
+      return;
+    }
+    Sound.tap();
+    vibrate(7);
+    app.dirty = true;
+    renderAll();
+    updateLive(now);
+    announce(E.ATTRS[attr].name + " +1，当前 " + res.value + "；尚余 " + res.remaining + " 点。");
+    if (Date.now() - app.lastSave > 4500) writeSave();
+  }
+
+  /* ---------- 战斗：战前、结算与实录 ---------- */
+  function duelPreviewHtml(info) {
+    var s = app.state;
+    var p = info.player;
+    var enemy = info.enemy;
+    var trait = Game.getTrait(s);
+    return '<div class="duel-preview">' +
+      '<div class="duel-side">' +
+        '<span>你 · ' + escapeHtml(trait ? trait.name : "未择词条") + '</span>' +
+        '<strong>' + escapeHtml(Game.getPlayerTitle(s)) + '</strong>' +
+        '<dl><dt>气血</dt><dd>' + p.maxHp + '</dd><dt>攻击</dt><dd>' + p.attack + '</dd><dt>护体</dt><dd>' + p.defense + '</dd>' +
+        '<dt>会心</dt><dd>' + fmtPct(p.critChance) + '</dd><dt>闪避</dt><dd>' + fmtPct(p.dodge) + '</dd></dl>' +
+      '</div>' +
+      '<div class="duel-vs" aria-hidden="true">对</div>' +
+      '<div class="duel-side is-enemy">' +
+        '<span>对手</span><strong>' + escapeHtml(enemy.name) + '</strong>' +
+        '<dl><dt>气血</dt><dd>' + enemy.hp + '</dd><dt>攻击</dt><dd>' + enemy.attack + '</dd><dt>护体</dt><dd>' + enemy.defense + '</dd>' +
+        '<dt>会心</dt><dd>—</dd><dt>闪避</dt><dd>' + fmtPct(enemy.dodge) + '</dd></dl>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function battleIntroBody(info, mode, id) {
+    var isAdventure = mode === "adventure";
+    var kicker = isAdventure
+      ? info.chapter.subtitle + " · 第 " + (info.index + 1) + " / " + info.total + " 战"
+      : "宗门大比 · " + info.tier.name + " · 第 " + (info.index + 1) + " / " + info.total + " 场";
+    return '<p class="modal-kicker">' + escapeHtml(kicker) + '</p>' +
+      '<h3 class="battle-title" id="battleIntroTitle">' + escapeHtml(info.enemy.name) + '</h3>' +
+      '<p class="battle-enemy-title">' + escapeHtml(info.enemy.title) + '</p>' +
+      '<p class="battle-story">' + escapeHtml(info.encounter.story) + '</p>' +
+      duelPreviewHtml(info) +
+      '<button class="primary-btn" type="button" data-action="' + (isAdventure ? "start-adventure" : "start-sect") + '" data-' +
+        (isAdventure ? "chapter" : "tier") + '="' + id + '" data-autofocus>迎战</button>';
+  }
+
+  function openAdventureIntro(chapterId) {
+    if (app.modalOpen) return;
+    var info = Game.getAdventureEncounter(app.state, chapterId);
+    if (!info.ok) {
+      toast(info.reason === "previous" ? "先了结前一卷，再入此山" : (info.reason === "done" ? "此卷已了" : "境界未至，山门未开"));
+      return;
+    }
+    var member = modalShell("battle-intro", "battleIntroTitle", "battle-modal", battleIntroBody(info, "adventure", chapterId));
+    openModal(member, "battle-intro");
+  }
+
+  function openSectIntro(tierId) {
+    if (app.modalOpen) return;
+    var info = Game.getSectEncounter(app.state, tierId);
+    if (!info.ok) {
+      toast(info.reason === "previous" ? "先夺得前一擂魁首，再登此台" : (info.reason === "done" ? "此擂已夺魁" : "境界未至，擂台未开"));
+      return;
+    }
+    var member = modalShell("battle-intro", "battleIntroTitle", "battle-modal", battleIntroBody(info, "sect", tierId));
+    openModal(member, "battle-intro");
+  }
+
+  function doStartBattle(mode, id) {
+    var now = Date.now();
+    var res = mode === "adventure"
+      ? Game.challengeAdventure(app.state, id, now)
+      : Game.challengeSect(app.state, id, now);
+    if (!res.ok) {
+      closeModal();
+      renderAll();
+      updateLive(now);
+      toast(res.reason === "previous" ? "需先了结前一关" : (res.reason === "done" ? "此关已了" : "境界未至，暂不可战"));
+      return;
+    }
+    app.dirty = true;
+    writeSave();
+    renderAll();
+    updateLive(now);
+    Sound.clash();
+    window.setTimeout(function () {
+      if (res.win) Sound.battleWin(); else Sound.battleLose();
+    }, 140);
+    vibrate(res.win ? 24 : 14);
+    openBattleResultModal(res);
+    announce((res.win ? "斗法获胜：" : "斗法落败：") + res.enemy.name + "，" + res.roundCount + " 回合。" + res.endingText);
+  }
+
+  function openBattleResultModal(res) {
+    var isAdventure = res.mode === "adventure";
+    var win = !!res.win;
+    var complete = isAdventure ? !!res.chapterComplete : !!res.tierComplete;
+    var kicker = isAdventure
+      ? res.chapter.subtitle + " · 第 " + (res.index + 1) + " / " + res.total + " 战"
+      : "宗门大比 · " + res.tier.name + " · 第 " + (res.index + 1) + " / " + res.total + " 场";
+    var title = win
+      ? (complete ? (isAdventure ? "了结 · " + res.chapter.title : "夺魁 · " + res.tier.title) : "胜 · " + res.enemy.name)
+      : "且退一步";
+    var note = win ? res.endingText : (res.timedOut
+      ? "久持不下，你主动收手，留待来日再战。"
+      : "你负伤退开，所幸道心未损。斗法点到为止，不伤性命。");
+    if (!win) note += " 属性不变时，此战结局不会改变；可分配属性点或提升境界后再来。";
+    var rewardHtml = "";
+    if (complete && res.reward) {
+      var chips = [];
+      if (!isAdventure && res.newTitle) chips.push('<span class="reward-pill is-title">称号 · ' + escapeHtml(res.newTitle) + '</span>');
+      if (res.reward.attrPoints > 0) chips.push('<span class="reward-pill is-title">属性点 +' + res.reward.attrPoints + '</span>');
+      if (res.reward.qi > 0) chips.push('<span class="reward-pill">灵气 +' + fmtInt(res.reward.qi) + '</span>');
+      if (res.reward.herbs > 0) chips.push('<span class="reward-pill">青元草 +' + fmtInt(res.reward.herbs) + '</span>');
+      rewardHtml = '<div class="battle-reward-line">' + chips.join("") + '</div>';
+    }
+    var playerPct = Math.max(0, Math.min(100, (res.playerHp / res.playerMaxHp) * 100));
+    var enemyPct = Math.max(0, Math.min(100, (res.enemyHp / res.enemyMaxHp) * 100));
+    var logs = res.rounds.map(function (line) {
+      return '<p class="log-line is-' + line.actor + ' is-' + line.kind + '">' + escapeHtml(line.text) + '</p>';
+    }).join("");
+    var body =
+      '<p class="modal-kicker">' + escapeHtml(kicker) + '</p>' +
+      '<h3 class="battle-title ' + (win ? "is-win" : "is-lose") + '" id="battleResultTitle">' + escapeHtml(title) + '</h3>' +
+      '<p class="battle-story battle-ending">' + escapeHtml(note) + '</p>' +
+      rewardHtml +
+      '<div class="duel-result" aria-label="双方余下气血">' +
+        '<div class="duel-result-row"><div><span>你</span><strong>' + fmtInt(res.playerHp) + ' / ' + fmtInt(res.playerMaxHp) + '</strong></div><div class="hp-bar"><span style="width:' + playerPct.toFixed(1) + '%"></span></div></div>' +
+        '<div class="duel-result-row is-enemy"><div><span>' + escapeHtml(res.enemy.name) + '</span><strong>' + fmtInt(res.enemyHp) + ' / ' + fmtInt(res.enemyMaxHp) + '</strong></div><div class="hp-bar"><span style="width:' + enemyPct.toFixed(1) + '%"></span></div></div>' +
+      '</div>' +
+      '<details class="battle-log-wrap" open><summary>斗法实录 · ' + res.roundCount + ' 回合</summary><div class="battle-log" id="battleLog">' + logs + '</div></details>' +
+      '<button class="primary-btn" type="button" data-action="close-modal" data-autofocus>' + (win ? (complete ? "收剑入囊" : "收剑") : "先退一步") + '</button>';
+    openModal(modalShell("battle-result", "battleResultTitle", "battle-modal battle-result-modal", body), "battle-result");
+  }
+
+  function setAdventureMode(mode) {
+    if (mode !== "adventure" && mode !== "sect") return;
+    app.adventureMode = mode;
+    renderAll();
+    updateLive(Date.now());
   }
 
   /* ---------- 实时刷新 ---------- */
@@ -1051,6 +1577,7 @@
     updateUpgradeCards();
     updateCaveLive(now);
     updateTravelLive(now);
+    updateAdventureLive(now);
   }
 
   function renderAll() {
@@ -1059,15 +1586,26 @@
     var focusKey = active && active.getAttribute ? active.getAttribute("data-key") : null;
     var focusId = active && active.getAttribute ? active.getAttribute("data-id") : null;
     var focusTravel = active && active.getAttribute ? active.getAttribute("data-travel-id") : null;
+    var focusAttr = active && active.getAttribute ? active.getAttribute("data-attr") : null;
+    var focusMode = active && active.getAttribute ? active.getAttribute("data-mode") : null;
+    var focusTrait = active && active.getAttribute ? active.getAttribute("data-trait") : null;
+    var focusChapter = active && active.getAttribute ? active.getAttribute("data-chapter") : null;
+    var focusTier = active && active.getAttribute ? active.getAttribute("data-tier") : null;
     buildUpgrades();
     buildCave();
     buildTravel();
+    buildAdventure();
     updateLive(app.now || Date.now());
     if (focusAction) {
       var selector = '[data-action="' + focusAction + '"]';
       if (focusKey) selector += '[data-key="' + focusKey + '"]';
       if (focusId) selector += '[data-id="' + focusId + '"]';
       if (focusTravel) selector += '[data-travel-id="' + focusTravel + '"]';
+      if (focusAttr) selector += '[data-attr="' + focusAttr + '"]';
+      if (focusMode) selector += '[data-mode="' + focusMode + '"]';
+      if (focusTrait) selector += '[data-trait="' + focusTrait + '"]';
+      if (focusChapter) selector += '[data-chapter="' + focusChapter + '"]';
+      if (focusTier) selector += '[data-tier="' + focusTier + '"]';
       var replacement = $(selector);
       if (replacement && !replacement.disabled) {
         try { replacement.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
@@ -1158,7 +1696,7 @@
     updateLive(now);
     writeSave();
     openBreakthroughModal(res);
-    announce("破境成功，已至" + res.realm.name + "。" + res.realm.quote);
+    announce("破境成功，已至" + res.realm.name + "。" + res.realm.quote + (res.attrPoints ? "根骨所得，属性点加 " + res.attrPoints + "。" : ""));
   }
 
   function doBuyUpgrade(button) {
@@ -1311,6 +1849,15 @@
       case "setting-sound": toggleSetting("sound"); break;
       case "setting-haptic": toggleSetting("haptic"); break;
       case "reset-save": resetSaveFlow(element); break;
+      case "choose-origin-trait": chooseOriginTrait(element); break;
+      case "origin-attr": adjustOriginAttr(element); break;
+      case "confirm-origin": doConfirmOrigin(); break;
+      case "allocate-attr": doAllocateAttr(element); break;
+      case "adventure-mode": setAdventureMode(element.getAttribute("data-mode")); break;
+      case "open-adventure": openAdventureIntro(element.getAttribute("data-chapter")); break;
+      case "open-sect": openSectIntro(element.getAttribute("data-tier")); break;
+      case "start-adventure": doStartBattle("adventure", element.getAttribute("data-chapter")); break;
+      case "start-sect": doStartBattle("sect", element.getAttribute("data-tier")); break;
       default: break;
     }
   }
@@ -1388,6 +1935,8 @@
     window.setInterval(tick, 250);
     if (initial.offline) {
       openOfflineModal(initial.offline);
+    } else if (!app.state.traits.chosen) {
+      openOriginModal(true);
     }
     document.documentElement.setAttribute("data-ready", "true");
   }

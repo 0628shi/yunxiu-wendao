@@ -29,6 +29,11 @@
       <path d="M6.7 18.3h10.6a4.2 4.2 0 0 0 .4-8.4A6.1 6.1 0 0 0 6.2 11a3.7 3.7 0 0 0 .5 7.3Z"/>
       <path d="M8.7 14.4c1.7 1.5 4.9 1.5 6.6 0"/>
     </symbol>
+    <symbol id="icon-adventure" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="8.4"/>
+      <path d="m15.7 8.3-2 5.4-5.4 2 2-5.4 5.4-2Z"/>
+      <path d="M12 3.5v2M12 18.5v2M3.5 12h2M18.5 12h2"/>
+    </symbol>
     <symbol id="icon-settings" viewBox="0 0 24 24">
       <path d="M4 7h8M16 7h4M4 12h2M10 12h10M4 17h11M18 17h2"/>
       <circle cx="14" cy="7" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="17" r="2"/>
@@ -301,6 +306,11 @@
       <section class="page page-travel" data-page="travel" id="page-travel" aria-label="云游" hidden>
         <div id="travelContent"></div>
       </section>
+
+      <!-- 历练 -->
+      <section class="page page-adventure" data-page="adventure" id="page-adventure" aria-label="历练" hidden>
+        <div id="adventureContent"></div>
+      </section>
     </main>
 
     <nav class="bottom-nav" aria-label="主导航">
@@ -319,6 +329,11 @@
       <button class="nav-btn" type="button" data-action="switch-tab" data-tab="travel">
         <svg class="icon" aria-hidden="true"><use href="#icon-cloud"></use></svg>
         <span>云游</span>
+      </button>
+      <button class="nav-btn" type="button" data-action="switch-tab" data-tab="adventure">
+        <svg class="icon" aria-hidden="true"><use href="#icon-adventure"></use></svg>
+        <span>历练</span>
+        <span class="nav-badge" id="advBadge" hidden></span>
       </button>
     </nav>
 

@@ -6,7 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("playwright-core");
 const engine = require("../app/src/main/assets/www/engine.js");
-const { Game, REALMS, TRAVELS } = engine;
+const { Game, REALMS, TRAVELS, TRAIT_BY_ID } = engine;
 const { startServer, stopServer } = require("./helpers/static-server.cjs");
 
 const SAVE_KEY = "yunxiu-wendao-save-v1";
@@ -35,6 +35,9 @@ function makeSave(mutate) {
   const now = Date.now();
   const state = Game.createState(now);
   state.lastTick = now;
+  // 大多数测试直接进入已有角色的状态；开局流程由专门的测试使用未择词条的存档。
+  state.traits.chosen = true;
+  state.traits.id = "swordbone";
   if (mutate) mutate(state, now, engine);
   return state;
 }
@@ -94,6 +97,37 @@ async function tapBreath(page, times) {
   }
 }
 
+async function completeOrigin(page, opts) {
+  opts = opts || {};
+  await page.waitForSelector(".origin-modal");
+  if (opts.screenshot) await screenshot(page, opts.screenshot);
+  if (opts.guards) {
+    await page.keyboard.press("Escape");
+    assert.equal(await page.locator(".origin-modal").isVisible(), true, "未择词条前，Esc 不应关闭开局弹层");
+    await page.locator(".modal-backdrop").click({ position: { x: 5, y: 5 } });
+    assert.equal(await page.locator(".origin-modal").isVisible(), true, "未择词条前，点击遮罩不应关闭开局弹层");
+    await page.evaluate(() => window.handleAndroidBack());
+    assert.equal(await page.locator(".origin-modal").isVisible(), true, "未择词条前，系统返回键不应跳过开局");
+    assert.match(await page.locator("#toast").textContent(), /先择一词条/);
+  }
+  const traitId = await page.locator(".trait-card").first().getAttribute("data-trait");
+  await page.locator(".trait-card").first().click();
+  await settle(page, 180);
+  if (opts.allocate) {
+    for (const [attr, count] of Object.entries(opts.allocate)) {
+      for (let i = 0; i < count; i++) {
+        await page.locator(`[data-action="origin-attr"][data-attr="${attr}"][data-delta="1"]`).click();
+        await settle(page, 100);
+      }
+    }
+  }
+  if (opts.selectedShot) await screenshot(page, opts.selectedShot);
+  await page.locator('[data-action="confirm-origin"]').click();
+  await page.waitForFunction(() => !document.querySelector("#modalRoot").children.length);
+  await settle(page, 260);
+  return traitId;
+}
+
 async function saved(page) {
   await page.evaluate(() => window.YunxiuApp.saveNow());
   return page.evaluate((key) => JSON.parse(localStorage.getItem(key)), SAVE_KEY);
@@ -113,9 +147,36 @@ async function closeWithCleanErrors(ctx) {
   await ctx.context.close();
 }
 
-test("首页：离线字体、首屏关键元素、吐纳与四个页签", async () => {
+test("开局：三选一词条、初始属性点、首页吐纳与五页签", async () => {
   const ctx = await openPage();
   const { page } = ctx;
+  await page.waitForSelector(".origin-modal");
+  assert.equal(await page.locator(".origin-modal .modal-close").count(), 0, "开局弹层没有关闭按钮");
+  assert.equal(await page.locator(".trait-card").count(), 3, "词条三选一");
+  assert.equal(await page.locator(".origin-attr-row").count(), 4, "四维属性");
+  assert.equal(await page.locator("[data-action='confirm-origin']").isDisabled(), true);
+  assert.equal(await page.locator("[data-origin-remaining]").textContent(), "5");
+  assert.match(await page.locator(".origin-modal").textContent(), /择一词条，定此世根骨/);
+  await screenshot(page, "00-origin.png");
+  const traitId = await completeOrigin(page, {
+    guards: true,
+    allocate: { physique: 1, spirit: 1 },
+    selectedShot: "01-origin-selected.png"
+  });
+  let state = await saved(page);
+  assert.equal(state.traits.chosen, true);
+  assert.equal(state.traits.id, traitId, "应记录所选词条");
+  assert.equal(state.attrs.free, 3);
+  assert.equal(state.attrs.physique, 1);
+  assert.equal(state.attrs.spirit, 1);
+  assert.equal(state.attrEarned, 5);
+  assert.match(state.journal[0].title, /^择缘 · /);
+  assert.equal(await page.locator("#advBadge").isVisible(), true);
+  assert.equal(await page.locator("#advBadge").textContent(), "3");
+  assert.equal(await page.locator(".modal-backdrop").count(), 0);
+  assert.equal(await page.locator(".nav-btn").count(), 5);
+  await page.waitForTimeout(2200); // 等本命已定的轻提示淡去，再截干净的首屏
+
   assert.match(await page.title(), /云岫问道 · 炼气一层/);
   assert.equal(await page.locator("#realmName").textContent(), "炼气一层");
   assert.equal(await page.locator("#chapterLabel").textContent(), "炼气");
@@ -141,7 +202,21 @@ test("首页：离线字体、首屏关键元素、吐纳与四个页签", async
   assert.ok(metrics.mainScrollWidth <= metrics.mainClientWidth, "主滚动区不应横向溢出");
   assert.ok(metrics.breakBottom <= metrics.navTop, "破境按钮在首屏内可见");
   assert.ok(metrics.orb.top >= 0 && metrics.orb.left >= 0 && metrics.orb.right <= metrics.innerWidth);
-  await screenshot(page, "01-home-initial.png");
+  await screenshot(page, "02-home-initial.png");
+
+  // 炼气一层时，历练页可查看角色与后续玩法，但两座山门都未开启。
+  await nav(page, "adventure");
+  assert.equal(await page.locator(".adventurer-card").isVisible(), true);
+  assert.match(await page.locator(".adventurer-head").textContent(), new RegExp(TRAIT_BY_ID[traitId].name));
+  assert.equal(await page.locator("[data-adv-points]").textContent(), "可分配 3 点");
+  assert.match(await page.locator("#adventureContent").textContent(), /山外有祟，尚待出庐/);
+  assert.equal(await page.locator("[data-chapter-card]").count(), 0);
+  await page.locator('[data-action="adventure-mode"][data-mode="sect"]').click();
+  await settle(page);
+  assert.match(await page.locator("#adventureContent").textContent(), /宗门擂台，尚待启程/);
+  await page.locator('[data-action="adventure-mode"][data-mode="adventure"]').click();
+  await settle(page);
+  await nav(page, "practice");
 
   await tapBreath(page, 5);
   await settle(page, 150);
@@ -151,30 +226,32 @@ test("首页：离线字体、首屏关键元素、吐纳与四个页签", async
   assert.ok(afterTaps.cultivation >= 2.0, "五次吐纳应得修为");
   assert.match(await page.locator("#orbGain").textContent(), /^\+1 灵气/);
 
-  // 刷新后进度仍在（localStorage 持久化）。
+  // 刷新后进度仍在，且开局弹层不会再次出现。
   await page.reload({ waitUntil: "load" });
   await page.waitForSelector("html[data-ready='true']");
   await settle(page, 250);
   assert.equal((await saved(page)).taps, 5, "刷新后吐纳次数不丢失");
+  assert.equal((await saved(page)).traits.chosen, true);
   assert.equal(await page.locator(".modal-backdrop").count(), 0);
 
-  assert.equal(await page.locator(".nav-btn").count(), 4);
-  for (const [tab, marker] of [
-    ["scrolls", "#scrollsTitle"], ["cave", "#caveContent"], ["travel", "#travelContent"], ["practice", "#realmName"]
+  for (const [tab, textSelector, expectedText] of [
+    ["scrolls", "#scrollsTitle", "功法"],
+    ["cave", "#caveContent", "竹隐小庐，尚待君开"],
+    ["travel", "#travelContent", "山外青山，尚待启程"],
+    ["adventure", "#adventureContent", "山外有祟，尚待出庐"],
+    ["practice", "#realmName", "炼气一层"]
   ]) {
     await nav(page, tab);
     assert.equal(await page.locator(`.page[data-page="${tab}"]`).isVisible(), true, tab + " 页应显示");
-    assert.equal(await page.locator(marker).isVisible(), true, tab + " 标记应可见");
+    assert.equal(await page.locator(textSelector).isVisible(), true, tab + " 内容应可见");
+    assert.match(await page.locator(textSelector).textContent(), new RegExp(expectedText));
     assert.equal(await page.locator(`.nav-btn[data-tab="${tab}"]`).getAttribute("aria-current"), "page");
   }
   await nav(page, "scrolls");
   assert.equal(await page.locator("#upgradeList .upgrade-card").count(), 4);
-  await nav(page, "cave");
-  assert.match(await page.locator("#caveContent").textContent(), /竹隐小庐，尚待君开/);
-  await nav(page, "travel");
-  assert.match(await page.locator("#travelContent").textContent(), /山外青山，尚待启程/);
 
   // Android 返回键调用：子页回首页，首页交还给系统。
+  await nav(page, "adventure");
   assert.equal(await page.evaluate(() => window.handleAndroidBack()), true);
   assert.equal(await page.evaluate(() => window.YunxiuApp.getTab()), "practice");
   assert.equal(await page.evaluate(() => window.handleAndroidBack()), false);
@@ -195,6 +272,7 @@ test("破境：修为盈满后亲自叩问天门，炼气二层开启洗髓经",
   assert.equal(await page.locator(".ceremony-title").textContent(), "炼气二层");
   assert.match(await page.locator(".ceremony-quote").textContent(), /经脉渐通/);
   assert.match(await page.locator(".ceremony-meta").textContent(), /第 2 境/);
+  assert.match(await page.locator(".ceremony-reward").textContent(), /属性点 \+2/);
   await screenshot(page, "03-breakthrough-ceremony.png");
   assert.equal(await page.locator(".topbar").getAttribute("aria-hidden"), "true", "弹层打开时背景应被无障碍树隐藏");
   await page.locator(".breakthrough-modal .primary-btn").click();
@@ -208,6 +286,8 @@ test("破境：修为盈满后亲自叩问天门，炼气二层开启洗髓经",
   assert.equal(state.realm, 1);
   assert.equal(state.breakthroughs, 1);
   assert.ok(state.cultivation < 2, "破境后扣除上一境所需修为");
+  assert.equal(state.attrs.free, 7, "初始 5 点 + 首次破境 2 点");
+  assert.equal(state.attrEarned, 7);
   assert.equal(state.journal[0].title, "破境 · 炼气二层");
 
   await nav(page, "scrolls");
@@ -449,6 +529,7 @@ test("闭关归来：按龟息术结算，修为止于当前境界，关闭后�
 test("设置、声音开关、二次确认重修与弹层键盘焦点", async () => {
   const ctx = await openPage();
   const { page } = ctx;
+  await completeOrigin(page);
   await tapBreath(page);
   await page.locator("#quickSoundBtn").click();
   assert.equal(await page.locator("#quickSoundBtn").getAttribute("aria-pressed"), "false");
@@ -479,7 +560,7 @@ test("设置、声音开关、二次确认重修与弹层键盘焦点", async ()
   assert.equal(await reset.evaluate((el) => el.classList.contains("is-armed")), true);
   assert.equal(await page.locator(".modal-sheet").isVisible(), true, "第一次点击只是确认，不重置");
   await reset.click();
-  await page.waitForFunction(() => !document.querySelector("#modalRoot").children.length);
+  await page.waitForSelector(".origin-modal");
   await settle(page, 200);
   const afterReset = await saved(page);
   assert.equal(afterReset.realm, 0);
@@ -487,13 +568,263 @@ test("设置、声音开关、二次确认重修与弹层键盘焦点", async ()
   assert.equal(afterReset.qi < 1, true);
   assert.equal(afterReset.settings.sound, true, "重修后设置回到默认");
   assert.equal(afterReset.settings.haptic, true);
+  assert.equal(afterReset.traits.chosen, false, "重修后重新择词条");
+  assert.equal(afterReset.attrs.free, 5);
+  assert.match(await page.locator("#toast").textContent(), /前尘已散/);
+  await completeOrigin(page);
+  const afterOrigin = await saved(page);
+  assert.equal(afterOrigin.traits.chosen, true);
+  assert.equal(afterOrigin.realm, 0);
   assert.equal(await page.locator("#realmName").textContent(), "炼气一层");
   assert.equal(await page.locator("#quickSoundBtn").getAttribute("aria-pressed"), "true");
-  assert.match(await page.locator("#toast").textContent(), /前尘已散/);
   await closeWithCleanErrors(ctx);
 });
 
-test("高境界与多视口：四页无横向溢出，截图留档", async () => {
+test("角色面板：四维属性、实时加点、未分配点角标与青囊传人灵田加成", async () => {
+  const ctx = await openPage();
+  const { page } = ctx;
+  await seed(page, makeSave((s) => {
+    s.realm = 1;
+    s.traits.id = "qingnang";
+    s.attrs = { free: 1, physique: 2, spirit: 1, sense: 1, agility: 1 };
+    s.attrEarned = 7;
+  }));
+  await nav(page, "adventure");
+  assert.equal(await page.locator("#adventureContent .page-heading h2").textContent(), "历练");
+  assert.match(await page.locator(".adventurer-head").textContent(), /修士 · 无名散修/);
+  assert.match(await page.locator(".adventurer-head").textContent(), /青囊传人/);
+  assert.equal(await page.locator("[data-adv-points]").textContent(), "可分配 1 点");
+  assert.equal(await page.locator("[data-adv-attr='physique']").textContent(), "2");
+  assert.equal(await page.locator("[data-adv-attr='spirit']").textContent(), "1");
+  assert.match(await page.locator(".combat-summary").textContent(), /气血 140 · 攻击 22 · 护体 6/);
+  assert.match(await page.locator(".combat-summary").textContent(), /会心 5\.6% · 闪避 0\.5%/);
+  assert.equal(await page.locator("#advBadge").isVisible(), true);
+  assert.equal(await page.locator("#advBadge").textContent(), "1");
+  assert.equal(await page.locator('[data-action="allocate-attr"][data-attr="spirit"]').isEnabled(), true);
+  await page.locator('[data-action="allocate-attr"][data-attr="spirit"]').click();
+  await settle(page);
+  const state = await saved(page);
+  assert.deepEqual(state.attrs, { free: 0, physique: 2, spirit: 2, sense: 1, agility: 1 });
+  assert.equal(await page.locator("[data-adv-attr='spirit']").textContent(), "2");
+  assert.match(await page.locator(".combat-summary").textContent(), /攻击 25/);
+  assert.equal(await page.locator("#advBadge").isVisible(), false, "没有未分配点时角标隐藏");
+  assert.equal(await page.locator("[data-action='allocate-attr']").first().isDisabled(), true);
+  await screenshot(page, "rich-adventure-attrs.png");
+  await nav(page, "cave");
+  assert.match(await page.locator("[data-garden-tag]").textContent(), /每畦 3 株/, "青囊传人使每畦产出 +1");
+  await closeWithCleanErrors(ctx);
+});
+
+test("山外除祟：三战剧情、回合实录、首通属性点与章节解锁", async () => {
+  const ctx = await openPage();
+  const { page } = ctx;
+  await seed(page, makeSave((s) => {
+    s.realm = 1;
+    s.attrs = { free: 0, physique: 2, spirit: 3, sense: 1, agility: 1 };
+    s.attrEarned = 7;
+    s.traits.id = "swordbone";
+    s.qi = 0; s.herbs = 0;
+  }));
+  await nav(page, "adventure");
+  const firstCard = page.locator("[data-chapter-card='qinglan']");
+  assert.equal(await firstCard.evaluate((el) => el.classList.contains("is-current")), true);
+  assert.match(await firstCard.locator(".chapter-btn").textContent(), /入山探祟/);
+  const nextLocked = page.locator("[data-chapter-card='heishui'] .chapter-btn");
+  assert.equal(await nextLocked.isDisabled(), true);
+  assert.match(await nextLocked.textContent(), /炼气五层开启/);
+  assert.equal(await page.locator("[data-chapter-card]").count(), 6);
+
+  const enemyNames = ["赤尾小狐", "守谷山魈", "白面狐妖"];
+  for (let i = 0; i < 3; i++) {
+    await page.locator("[data-chapter-card='qinglan'] .chapter-btn").click();
+    await page.waitForSelector(".battle-modal");
+    assert.equal(await page.locator("#battleIntroTitle").textContent(), enemyNames[i]);
+    assert.match(await page.locator(".battle-modal .modal-kicker").textContent(), new RegExp("第 " + (i + 1) + " / 3 战"));
+    assert.equal(await page.locator(".duel-side").count(), 2);
+    assert.match(await page.locator(".battle-story").textContent(), /。/, "战前应有剧情文字");
+    if (i === 1) await screenshot(page, "battle-intro.png");
+    await page.locator("[data-action='start-adventure']").click();
+    await page.waitForSelector(".battle-result-modal");
+    assert.match(await page.locator("#battleResultTitle").textContent(), i < 2 ? new RegExp("^胜 · ") : /^了结 · 青岚狐影$/);
+    assert.ok(await page.locator("#battleLog .log-line").count() > 0, "应有斗法实录");
+    assert.equal(await page.locator(".duel-result-row.is-enemy strong").textContent(), "0 / " + [64, 92, 116][i]);
+    if (i === 0) await screenshot(page, "battle-result.png");
+    if (i === 2) {
+      const ending = await page.locator(".battle-ending").textContent();
+      assert.match(ending, /白面狐妖伏在松根下/);
+      const rewards = await page.locator(".battle-reward-line").textContent();
+      assert.match(rewards, /属性点 \+1/);
+      assert.match(rewards, /灵气 \+120/);
+      assert.match(rewards, /青元草 \+3/);
+      await screenshot(page, "adventure-clear.png");
+    } else {
+      assert.equal(await page.locator(".battle-reward-line").count(), 0, "前两战不发首通奖励");
+    }
+    await page.locator(".battle-result-modal .primary-btn").click();
+    await page.waitForFunction(() => !document.querySelector("#modalRoot").children.length);
+    await settle(page, 180);
+    const mid = await saved(page);
+    assert.equal(mid.adventure.progress.qinglan, i + 1);
+  }
+  const state = await saved(page);
+  assert.equal(state.adventure.progress.qinglan, 3);
+  assert.equal(state.adventure.clears, 1);
+  assert.equal(state.adventure.wins, 3);
+  assert.equal(state.attrs.free, 1, "首通 +1 属性点");
+  assert.equal(state.attrEarned, 8);
+  assert.equal(state.qi >= 120, true);
+  assert.equal(state.herbs, 3);
+  assert.equal(state.journal[0].title, "了结 · 青岚狐影");
+  assert.equal(await firstCard.evaluate((el) => el.classList.contains("is-complete")), true);
+  assert.equal(await firstCard.locator(".chapter-btn").isDisabled(), true);
+  assert.match(await firstCard.locator(".chapter-btn").textContent(), /已了结/);
+  assert.equal(await page.locator("#advBadge").isVisible(), true);
+  assert.equal(await page.locator("#advBadge").textContent(), "1");
+  assert.match(await page.locator('[data-action="adventure-mode"][data-mode="adventure"] .subnav-count').textContent(), /1\/6/);
+  await closeWithCleanErrors(ctx);
+});
+
+test("山外除祟：战败只显示退走提示，不扣资源、不推进进度", async () => {
+  const ctx = await openPage();
+  const { page } = ctx;
+  await seed(page, makeSave((s) => {
+    s.realm = 1;
+    s.traits.id = "qingnang";
+    s.attrs = { free: 5, physique: 0, spirit: 0, sense: 0, agility: 0 };
+    s.attrEarned = 7;
+    s.qi = 50; s.herbs = 4;
+    s.adventure.progress.qinglan = 2;
+  }));
+  await nav(page, "adventure");
+  assert.match(await page.locator("[data-chapter-card='qinglan'] .chapter-btn").textContent(), /再战一场/);
+  await page.locator("[data-chapter-card='qinglan'] .chapter-btn").click();
+  await page.waitForSelector(".battle-modal");
+  assert.equal(await page.locator("#battleIntroTitle").textContent(), "白面狐妖");
+  await page.locator("[data-action='start-adventure']").click();
+  await page.waitForSelector(".battle-result-modal");
+  assert.equal(await page.locator("#battleResultTitle").textContent(), "且退一步");
+  assert.match(await page.locator(".battle-ending").textContent(), /属性不变时，此战结局不会改变/);
+  assert.equal(await page.locator(".battle-reward-line").count(), 0);
+  assert.equal(await page.locator(".duel-result-row strong").first().textContent(), "0 / 112");
+  await screenshot(page, "adventure-defeat.png");
+  await page.locator(".battle-result-modal .primary-btn").click();
+  await page.waitForFunction(() => !document.querySelector("#modalRoot").children.length);
+  const state = await saved(page);
+  assert.equal(state.adventure.progress.qinglan, 2, "战败不推进进度");
+  assert.equal(state.adventure.clears, 0);
+  assert.equal(state.adventure.wins, 0);
+  assert.equal(state.adventure.attempts, 1);
+  assert.equal(state.attrs.free, 5, "战败不扣属性点");
+  assert.equal(state.qi >= 50, true, "战败不扣灵气");
+  assert.equal(state.herbs, 4, "战败不扣灵草");
+  await closeWithCleanErrors(ctx);
+});
+
+test("宗门大比：外门三连胜夺魁，称号入档并奖励属性点", async () => {
+  const ctx = await openPage();
+  const { page } = ctx;
+  await seed(page, makeSave((s) => {
+    s.realm = 2;
+    s.attrs = { free: 0, physique: 3, spirit: 3, sense: 2, agility: 1 };
+    s.attrEarned = 9;
+    s.traits.id = "swordbone";
+    s.qi = 0; s.herbs = 0;
+  }));
+  await nav(page, "adventure");
+  await page.locator('[data-action="adventure-mode"][data-mode="sect"]').click();
+  await settle(page);
+  assert.equal(await page.locator('[data-action="adventure-mode"][data-mode="sect"]').getAttribute("aria-pressed"), "true");
+  assert.equal(await page.locator("[data-sect-card]").count(), 5);
+  assert.match(await page.locator("[data-sect-card='waimen'] .chapter-btn").textContent(), /登台切磋/);
+  const lockedNext = page.locator("[data-sect-card='neimen'] .chapter-btn");
+  assert.equal(await lockedNext.isDisabled(), true);
+  assert.match(await lockedNext.textContent(), /炼气六层开启/);
+
+  const names = ["陆青禾", "周铁山", "苏晚照"];
+  for (let i = 0; i < 3; i++) {
+    await page.locator("[data-sect-card='waimen'] .chapter-btn").click();
+    await page.waitForSelector(".battle-modal");
+    assert.equal(await page.locator("#battleIntroTitle").textContent(), names[i]);
+    assert.match(await page.locator(".battle-modal .modal-kicker").textContent(), /宗门大比 · 外门小比/);
+    if (i === 2) await screenshot(page, "sect-intro.png");
+    await page.locator("[data-action='start-sect']").click();
+    await page.waitForSelector(".battle-result-modal");
+    assert.match(await page.locator("#battleResultTitle").textContent(), i < 2 ? new RegExp("^胜 · ") : /^夺魁 · 外门魁首$/);
+    if (i === 2) {
+      const rewards = await page.locator(".battle-reward-line").textContent();
+      assert.match(rewards, /称号 · 外门魁首/);
+      assert.match(rewards, /属性点 \+1/);
+      assert.match(rewards, /灵气 \+150/);
+      assert.match(rewards, /青元草 \+2/);
+      assert.match(await page.locator(".battle-ending").textContent(), /苏晚照的剑尖/);
+      await screenshot(page, "sect-clear.png");
+    }
+    await page.locator(".battle-result-modal .primary-btn").click();
+    await page.waitForFunction(() => !document.querySelector("#modalRoot").children.length);
+    await settle(page, 180);
+    assert.equal((await saved(page)).sect.progress.waimen, i + 1);
+  }
+  const state = await saved(page);
+  assert.equal(state.sect.progress.waimen, 3);
+  assert.equal(state.sect.clears, 1);
+  assert.equal(state.sect.wins, 3);
+  assert.equal(state.attrs.free, 1);
+  assert.equal(state.attrEarned, 10);
+  assert.equal(state.qi >= 150, true);
+  assert.equal(state.herbs, 2);
+  assert.equal(state.journal[0].title, "夺魁 · 外门魁首");
+  assert.match(await page.locator(".adventurer-head").textContent(), /修士 · 外门魁首/);
+  assert.equal(await page.locator("[data-sect-card='waimen']").evaluate((el) => el.classList.contains("is-complete")), true);
+  assert.match(await page.locator("[data-sect-card='waimen'] .chapter-btn").textContent(), /已夺魁/);
+  assert.equal(await page.locator("[data-sect-card='waimen'] .chapter-btn").isDisabled(), true);
+  assert.match(await page.locator('[data-action="adventure-mode"][data-mode="sect"] .subnav-count').textContent(), /1\/5/);
+  assert.equal(await page.locator("#advBadge").isVisible(), true);
+  await closeWithCleanErrors(ctx);
+});
+
+test("旧存档迁移：进入游戏先补选词条，按经历境界补齐属性点", async () => {
+  const ctx = await openPage();
+  const { page } = ctx;
+  const legacy = makeSave((s, now) => {
+    s.createdAt = now - 4 * 86400000;
+    s.realm = 5;
+    s.qi = 900;
+    s.herbs = 12;
+    s.lastTick = now - 2 * 3600 * 1000;
+  });
+  delete legacy.attrs;
+  delete legacy.attrEarned;
+  delete legacy.traits;
+  delete legacy.adventure;
+  delete legacy.sect;
+  await seed(page, legacy, true);
+  await page.waitForSelector(".offline-modal");
+  assert.match(await page.locator("#offlineTitle").textContent(), /闭关归来/);
+  await page.locator(".offline-modal .primary-btn").click();
+  await page.waitForSelector(".origin-modal");
+  assert.equal(await page.locator(".offline-modal").count(), 0);
+  await completeOrigin(page);
+  const state = await saved(page);
+  assert.equal(state.realm, 5, "旧存档境界保留");
+  assert.equal(state.traits.chosen, true);
+  assert.equal(state.attrEarned, Game.attrPointsByRealm(5));
+  assert.equal(state.attrs.free, Game.attrPointsByRealm(5), "旧存档无已分配属性，全部补发为未分配点");
+  assert.deepEqual(state.adventure.progress, { qinglan: 0, heishui: 0, jianzhong: 0, yunmeng: 0, guixu: 0, tianmen: 0 });
+  assert.deepEqual(state.sect.progress, { waimen: 0, neimen: 0, zhenzhuan: 0, shouxi: 0, zhanglao: 0 });
+  assert.ok(state.qi >= 900);
+  assert.ok(state.herbs >= 12);
+  assert.equal(await page.locator("#advBadge").isVisible(), true);
+  assert.equal(await page.locator("#advBadge").textContent(), String(Game.attrPointsByRealm(5)));
+  await nav(page, "adventure");
+  assert.equal(await page.locator("[data-chapter-card]").count(), 6);
+  assert.equal(await page.locator("[data-chapter-card='qinglan']").evaluate((el) => el.classList.contains("is-current")), true);
+  const second = page.locator("[data-chapter-card='heishui'] .chapter-btn");
+  assert.equal(await second.isDisabled(), true);
+  assert.match(await second.textContent(), /先了结前章/, "境界够但前一卷未了结时，不可直接跳卷");
+  await closeWithCleanErrors(ctx);
+});
+
+test("高境界与多视口：五页与宗门模式无横向溢出，截图留档", async () => {
   function richSave() {
     return makeSave((s, now, e) => {
       s.createdAt = now - 17 * 86400000;
@@ -503,6 +834,13 @@ test("高境界与多视口：四页无横向溢出，截图留档", async () =>
       s.cultivation = e.REALMS[12].threshold * 0.36;
       s.upgrades = { breathing: 18, array: 17, marrow: 10, turtle: 6 };
       s.pills.qi = 12; s.pills.insight = 8;
+      s.traits.id = "huigen";
+      s.attrs = { free: 5, physique: 7, spirit: 6, sense: 7, agility: 3 };
+      s.attrEarned = e.Game.attrPointsByRealm(12);
+      s.adventure.progress = { qinglan: 3, heishui: 3, jianzhong: 2, yunmeng: 0, guixu: 0, tianmen: 0 };
+      s.adventure.attempts = 8; s.adventure.wins = 8; s.adventure.clears = 2;
+      s.sect.progress = { waimen: 3, neimen: 1, zhenzhuan: 0, shouxi: 0, zhanglao: 0 };
+      s.sect.attempts = 4; s.sect.wins = 4; s.sect.clears = 1;
       s.garden.level = 4; s.garden.harvests = 55;
       s.garden.plots = [
         { plantedAt: now - 120000, readyAt: now - 5000 },
@@ -517,6 +855,8 @@ test("高境界与多视口：四页无横向溢出，截图留档", async () =>
       e.Game.addJournal(s, "realm", "破境 · 金丹初期", REALMS[12].quote, now - 2 * 3600 * 1000, "破境");
       e.Game.addJournal(s, "travel", "见闻 · 残桥", TRAVELS[1].notes[2].text, now - 5 * 3600 * 1000, "落霞古渡");
       e.Game.addJournal(s, "pill", "丹成 · 结金丹", "一点金性，凝作丹田明珠。", now - 9 * 3600 * 1000, "丹房");
+      e.Game.addJournal(s, "adventure", "了结 · 黑水瘟祟", e.ADVENTURES[1].outro, now - 14 * 3600 * 1000, "山外除祟");
+      e.Game.addJournal(s, "sect", "夺魁 · 外门魁首", e.SECT_TIERS[0].outro, now - 20 * 3600 * 1000, "宗门大比");
     });
   }
 
@@ -525,7 +865,7 @@ test("高境界与多视口：四页无横向溢出，截图留档", async () =>
     const ctx = await openPage({ viewport: vp });
     const { page } = ctx;
     await seed(page, richSave());
-    for (const tab of ["practice", "scrolls", "cave", "travel"]) {
+    for (const tab of ["practice", "scrolls", "cave", "travel", "adventure"]) {
       await nav(page, tab);
       const layout = await page.evaluate((currentTab) => {
         const pageEl = document.querySelector(`.page[data-page="${currentTab}"]`);
@@ -561,8 +901,50 @@ test("高境界与多视口：四页无横向溢出，截图留档", async () =>
         } else if (tab === "travel") {
           assert.match(await page.locator("#journeyCard").textContent(), /落霞古渡/);
           assert.match(await page.locator("[data-discovery-count]").first().textContent(), /4 \/ 4/);
+        } else if (tab === "adventure") {
+          assert.match(await page.locator(".adventurer-head").textContent(), /修士 · 外门魁首/);
+          assert.match(await page.locator(".adventurer-head").textContent(), /慧根/);
+          assert.equal(await page.locator("[data-adv-points]").textContent(), "可分配 5 点");
+          assert.equal(await page.locator("[data-adv-attr='sense']").textContent(), "9", "神识 7 点 + 慧根 2 点");
+          assert.equal(await page.locator("[data-chapter-card]").count(), 6);
+          assert.equal(await page.locator("[data-chapter-card='qinglan']").evaluate((el) => el.classList.contains("is-complete")), true);
+          assert.equal(await page.locator("[data-chapter-card='jianzhong']").evaluate((el) => el.classList.contains("is-current")), true);
+          assert.match(await page.locator("[data-chapter-card='jianzhong'] .chapter-btn").textContent(), /再战一场/);
+          const lockedNext = page.locator("[data-chapter-card='yunmeng']");
+          assert.equal(await lockedNext.locator(".chapter-btn").isDisabled(), true);
+          assert.match(await lockedNext.locator(".chapter-btn").textContent(), /先了结前章/);
         }
         await screenshot(page, `rich-393-${tab}.png`);
+      }
+      if (tab === "adventure") {
+        await page.locator('[data-action="adventure-mode"][data-mode="sect"]').click();
+        await settle(page, 220);
+        const sectLayout = await page.evaluate(() => {
+          const pageEl = document.querySelector('.page[data-page="adventure"]');
+          const main = document.querySelector("#mainScroll");
+          const bad = [...pageEl.querySelectorAll("button")]
+            .filter((b) => b.offsetParent !== null)
+            .map((b) => ({ action: b.getAttribute("data-action"), rect: b.getBoundingClientRect() }))
+            .filter((x) => x.rect.left < -1 || x.rect.right > innerWidth + 1);
+          return {
+            docOverflow: document.documentElement.scrollWidth - innerWidth,
+            pageOverflow: pageEl.scrollWidth - pageEl.clientWidth,
+            mainOverflow: main.scrollWidth - main.clientWidth,
+            badButtons: bad.map((b) => b.action)
+          };
+        });
+        assert.ok(sectLayout.docOverflow <= 1, `${vp.width}px 宗门: 文档横向溢出 ${sectLayout.docOverflow}`);
+        assert.ok(sectLayout.pageOverflow <= 1, `${vp.width}px 宗门: 页面横向溢出 ${sectLayout.pageOverflow}`);
+        assert.ok(sectLayout.mainOverflow <= 1, `${vp.width}px 宗门: 主区横向溢出 ${sectLayout.mainOverflow}`);
+        assert.deepEqual(sectLayout.badButtons, [], `${vp.width}px 宗门: 按钮超出视口`);
+        if (vp.width === 393) {
+          assert.equal(await page.locator("[data-sect-card]").count(), 5);
+          assert.equal(await page.locator("[data-sect-card='waimen']").evaluate((el) => el.classList.contains("is-complete")), true);
+          assert.equal(await page.locator("[data-sect-card='neimen']").evaluate((el) => el.classList.contains("is-current")), true);
+          assert.match(await page.locator("[data-sect-card='neimen'] .chapter-btn").textContent(), /再登擂台/);
+          assert.match(await page.locator("[data-sect-card='zhenzhuan'] .chapter-btn").textContent(), /先夺前魁/);
+          await screenshot(page, "rich-393-sect.png");
+        }
       }
       if (vp.width === 360 && (tab === "cave" || tab === "practice")) {
         await screenshot(page, `rich-360-${tab}.png`);
