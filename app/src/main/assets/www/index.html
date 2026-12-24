@@ -34,6 +34,11 @@
       <path d="m15.7 8.3-2 5.4-5.4 2 2-5.4 5.4-2Z"/>
       <path d="M12 3.5v2M12 18.5v2M3.5 12h2M18.5 12h2"/>
     </symbol>
+    <symbol id="icon-profile" viewBox="0 0 24 24">
+      <circle cx="12" cy="8.2" r="3.4"/>
+      <path d="M5.2 19.6c.7-3.6 3.4-5.8 6.8-5.8s6.1 2.2 6.8 5.8"/>
+      <path d="M4 4h3M4 4v3M20 20h-3M20 20v-3"/>
+    </symbol>
     <symbol id="icon-settings" viewBox="0 0 24 24">
       <path d="M4 7h8M16 7h4M4 12h2M10 12h10M4 17h11M18 17h2"/>
       <circle cx="14" cy="7" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="17" r="2"/>
@@ -102,6 +107,9 @@
         </div>
       </div>
       <div class="top-actions">
+        <button class="icon-btn" id="profileBtn" data-action="open-profile" type="button" aria-label="打开个人面板">
+          <svg class="icon" aria-hidden="true"><use href="#icon-profile"></use></svg>
+        </button>
         <button class="icon-btn" id="quickSoundBtn" data-action="toggle-sound" type="button" aria-label="关闭清音" aria-pressed="true">
           <svg class="icon" aria-hidden="true"><use id="quickSoundIcon" href="#icon-sound-on"></use></svg>
         </button>

@@ -2,9 +2,9 @@
  * 真机 / 模拟器 Android WebView 的 CDP 冒烟脚本（debug 构建）。
  * 用法：
  *   adb forward tcp:9222 localabstract:webview_devtools_remote_<pid>
- *   node tools/android-e2e.cjs first    # 全新安装后：择词条、初始加点、两次破境、山外除祟卷一
+ *   node tools/android-e2e.cjs first    # 全新安装后：择词条、破境自悟术法、遇怪逃跑一次、山外除祟卷一（随机遇怪/攻击）、术法与首通宝物
  *   # 强制停止并重新打开应用（重新转发端口）
- *   node tools/android-e2e.cjs persist  # 验证原生存档恢复炼气二层、词条、属性与除祟进度
+ *   node tools/android-e2e.cjs persist  # 验证强停重开恢复炼气二层、词条、属性点、术法、宝物、除祟与逃跑记录
  *   node tools/android-e2e.cjs sect     # 接续存档：突破炼气三层、加点并夺外门魁首
  * 可选环境变量：ANDROID_CDP_PORT（默认 9222）、ANDROID_SHOT_PATH（截图输出路径）
  */
@@ -138,11 +138,12 @@ async function breakthrough(cdp, expectedTitle) {
   await sleep(260);
   const title = await readText(cdp, ".ceremony-title");
   const reward = await readText(cdp, ".ceremony-reward");
+  const art = await readText(cdp, ".ceremony-art");
   assert(title === expectedTitle, "破境标题应为 " + expectedTitle + "，实际 " + title);
   assert(reward && reward.indexOf("属性点") >= 0, "破境典仪应显示属性点奖励");
   await click(cdp, ".breakthrough-modal .primary-btn");
   await waitNoModal(cdp);
-  return { title, reward };
+  return { title, reward, art };
 }
 
 async function allocate(cdp, attr, count) {
@@ -153,24 +154,33 @@ async function allocate(cdp, attr, count) {
 }
 
 async function fightAdventure(cdp, expectedNames, titles) {
-  for (let i = 0; i < expectedNames.length; i++) {
+  const wildNames = ["赤尾小狐", "守谷山魈", "迷路月兔"];
+  for (let i = 0; i < 3; i++) {
     await click(cdp, "[data-chapter-card='qinglan'] .chapter-btn");
     await waitFor(cdp, "!!document.querySelector('.battle-modal')", 8000);
     await sleep(260);
     const name = await readText(cdp, "#battleIntroTitle");
-    assert(name === expectedNames[i], "山外第 " + (i + 1) + " 战对手应为 " + expectedNames[i] + "，实际 " + name);
-    await click(cdp, '[data-action="start-adventure"]');
+    if (i < 2) assert(wildNames.indexOf(name) >= 0, "山外第 " + (i + 1) + " 战应随机遇到本卷野生妖物，实际 " + name);
+    else assert(name === "白面狐妖", "第三战必遇守关者白面狐妖，实际 " + name);
+    assert(await cdp.evaluate("!!document.querySelector('[data-action=\"fight-adventure\"]') && !!document.querySelector('[data-action=\"flee-adventure\"]')"),
+      "遇怪弹层应同时提供「攻击」与「逃跑」");
+    await click(cdp, '[data-action="fight-adventure"]');
     await waitFor(cdp, "!!document.querySelector('.battle-result-modal')", 8000);
     await sleep(320);
     const title = await readText(cdp, "#battleResultTitle");
-    assert(title === titles[i], "第 " + (i + 1) + " 战结果应为 " + titles[i] + "，实际 " + title);
+    assert(title === (i < 2 ? "胜 · " + name : "了结 · 青岚狐影"), "第 " + (i + 1) + " 战结果标题不符：" + title);
     if (i === 2) {
       const ending = await readText(cdp, ".battle-ending");
       const rewards = await readText(cdp, ".battle-reward-line");
       assert(ending.indexOf("白面狐妖伏在松根下") >= 0, "终战应显示狐影散尽的剧情");
-      assert(rewards.indexOf("属性点 +1") >= 0 && rewards.indexOf("灵气 +120") >= 0, "首通奖励应包含属性点与灵气");
+      assert(rewards.indexOf("属性点 +1") >= 0 && rewards.indexOf("灵气 +120") >= 0 && rewards.indexOf("青元草 +3") >= 0,
+        "首通奖励应包含属性点、灵气与青元草");
+      assert(rewards.indexOf("术法 · 青木回春诀") >= 0 && rewards.indexOf("宝物 · 赤狐尾穗") >= 0,
+        "首通还应显示术法与宝物奖励");
+      assert((await readText(cdp, "#battleLog")).indexOf("引气剑诀") >= 0, "实战应留下引气剑诀实录");
     } else if (await cdp.evaluate("!!document.querySelector('.battle-reward-line')")) {
-      throw new Error("未通关章节不应提前发放首通奖励");
+      const rewardText = await readText(cdp, ".battle-reward-line");
+      assert(rewardText.indexOf("属性点") < 0 && rewardText.indexOf("青元草") < 0, "未通关不应提前发放首通奖励");
     }
     await click(cdp, ".battle-result-modal .primary-btn");
     await waitNoModal(cdp);
@@ -223,9 +233,11 @@ async function fightSect(cdp, expectedNames, titles) {
     assert(afterTaps.cultivation >= 24, "60 次吐纳应修为圆满");
     const firstBreak = await breakthrough(cdp, "炼气二层");
     assert(firstBreak.reward.indexOf("+2") >= 0, "首次破境应奖励 2 点属性点");
+    assert(firstBreak.art && firstBreak.art.indexOf("引气剑诀") >= 0, "首次破境典仪应显示悟得的引气剑诀");
     const afterFirstBreak = await getState(cdp);
     assert(afterFirstBreak.realm === 1 && afterFirstBreak.attrs.free === 5, "破境后应有 5 点未分配属性 (" + JSON.stringify(afterFirstBreak.attrs) + ")");
-    summary.checks.push("吐纳 60 次后破入炼气二层：" + firstBreak.reward);
+    assert(afterFirstBreak.arts.learned.indexOf("qi_blade") >= 0 && afterFirstBreak.arts.equipped.indexOf("qi_blade") >= 0, "应自悟并运转引气剑诀");
+    summary.checks.push("吐纳 60 次后破入炼气二层：" + firstBreak.reward + "；" + firstBreak.art);
 
     await clickNav(cdp, "adventure");
     assert((await cdp.evaluate("document.querySelectorAll('[data-chapter-card]').length")) === 6, "历练页应显示六卷");
@@ -234,17 +246,36 @@ async function fightSect(cdp, expectedNames, titles) {
     const beforeFight = await getState(cdp);
     assert(beforeFight.attrs.free === 0 && beforeFight.attrs.physique === 3 && beforeFight.attrs.spirit === 4,
       "历练页加点应生效：" + JSON.stringify(beforeFight.attrs));
-    await fightAdventure(cdp, ["赤尾小狐", "守谷山魈", "白面狐妖"], ["胜 · 赤尾小狐", "胜 · 守谷山魈", "了结 · 青岚狐影"]);
+    await click(cdp, "[data-chapter-card='qinglan'] .chapter-btn");
+    await waitFor(cdp, "!!document.querySelector('.battle-modal')", 8000);
+    await sleep(260);
+    const fleeEnemy = await readText(cdp, "#battleIntroTitle");
+    assert(["赤尾小狐", "守谷山魈", "迷路月兔"].indexOf(fleeEnemy) >= 0, "首次探寻应随机遇到本卷野生妖物，实际 " + fleeEnemy);
+    assert(await cdp.evaluate("!!document.querySelector('[data-action=\"fight-adventure\"]') && !!document.querySelector('[data-action=\"flee-adventure\"]')"),
+      "遇怪弹层应提供「攻击」与「逃跑」按钮");
+    await click(cdp, '[data-action="flee-adventure"]');
+    await waitNoModal(cdp);
+    const afterFlee = await getState(cdp);
+    assert(afterFlee.adventure.progress.qinglan === 0 && afterFlee.adventure.attempts === 0 && afterFlee.adventure.flees === 1,
+      "逃跑不应推进进度或增加斗法尝试：" + JSON.stringify(afterFlee.adventure));
+    summary.checks.push("首次遇怪「" + fleeEnemy + "」选择逃跑，进度、胜场、属性点均未变化");
+    await fightAdventure(cdp);
     const finalState = await getState(cdp);
     assert(finalState.realm === 1 && finalState.adventure.progress.qinglan === 3 && finalState.adventure.clears === 1, "山外除祟卷一应已了结");
     assert(finalState.attrs.free === 1 && finalState.attrEarned === 8, "首通应奖励 1 点属性点");
     assert(finalState.traits.chosen === true && finalState.attrs.physique === 3 && finalState.attrs.spirit === 4, "词条与加点应保留");
+    assert(finalState.adventure.flees === 1, "逃跑次数应保留");
+    assert(JSON.stringify(finalState.arts.learned) === JSON.stringify(["qi_blade", "spring_heal"]), "应已悟得两门术法：" + JSON.stringify(finalState.arts));
+    assert(JSON.stringify(finalState.arts.equipped) === JSON.stringify(["qi_blade", "spring_heal"]), "两门术法应自动运转");
+    assert(finalState.treasures.owned.indexOf("redfox_tassel") >= 0, "首通应获得赤狐尾穗");
+    assert(finalState.treasures.equipped.accessory === "redfox_tassel" || finalState.treasures.equipped.accessory === "spirit_seal",
+      "饰物栏应装备已拥有的赤狐尾穗或先掉落的聚灵小印：" + JSON.stringify(finalState.treasures.equipped));
     const overflow = await cdp.evaluate("document.documentElement.scrollWidth - innerWidth");
     assert(overflow <= 1, "历练页不应横向溢出");
-    summary.checks.push("山外除祟卷一三战全胜；首通 +1 属性点，余 1 点；灵气与灵草已入账");
+    summary.checks.push("山外除祟卷一三战全胜；首通 +1 属性点，余 1 点；获得青木回春诀与赤狐尾穗");
     summary.state = {
       taps: finalState.taps, realm: finalState.realm, trait: finalState.traits.id, attrs: finalState.attrs,
-      adventure: finalState.adventure, qi: finalState.qi, herbs: finalState.herbs
+      adventure: finalState.adventure, arts: finalState.arts, treasures: finalState.treasures, qi: finalState.qi, herbs: finalState.herbs
     };
   } else if (phase === "persist") {
     const state = await getState(cdp);
@@ -254,13 +285,19 @@ async function fightSect(cdp, expectedNames, titles) {
       "重开后词条与加点不符：" + JSON.stringify(state.attrs));
     assert(state.adventure.progress.qinglan === 3 && state.adventure.clears === 1, "重开后应保留山外除祟进度");
     assert(state.adventure.wins === 3 && state.attrEarned === 8, "重开后应保留胜场与属性点总得");
+    assert(state.adventure.flees === 1, "重开后应保留逃跑次数");
+    assert(JSON.stringify(state.arts.learned) === JSON.stringify(["qi_blade", "spring_heal"]), "重开后应保留两门术法");
+    assert(JSON.stringify(state.arts.equipped) === JSON.stringify(["qi_blade", "spring_heal"]), "重开后应保留术法装配");
+    assert(state.treasures.owned.indexOf("redfox_tassel") >= 0, "重开后应保留赤狐尾穗");
+    assert(state.treasures.equipped.accessory === "redfox_tassel" || state.treasures.equipped.accessory === "spirit_seal",
+      "重开后应保留饰物栏装备");
     const noModal = await cdp.evaluate("!document.querySelector('#modalRoot').children.length");
     assert(noModal, "重开后不应再次弹出择词条或闭关弹层");
     const quick = await cdp.evaluate("({ title: document.querySelector('#realmName').textContent, badgeHidden: document.querySelector('#advBadge').hidden, badge: document.querySelector('#advBadge').textContent })");
     assert(quick.title === "炼气二层", "重开后首页应渲染炼气二层");
     assert(quick.badgeHidden === false && quick.badge === "1", "重开后历练角标应显示 1 点未分配");
     summary.checks.push("强停重开：原生 SharedPreferences 读回炼气二层、词条、属性点与除祟进度");
-    summary.state = { taps: state.taps, realm: state.realm, trait: state.traits.id, attrs: state.attrs, adventure: state.adventure };
+    summary.state = { taps: state.taps, realm: state.realm, trait: state.traits.id, attrs: state.attrs, adventure: state.adventure, arts: state.arts, treasures: state.treasures };
   } else if (phase === "sect") {
     const before = await getState(cdp);
     assert(before.realm === 1 && before.adventure.progress.qinglan === 3, "sect 阶段要求先完成 first 阶段并重开");
@@ -288,6 +325,7 @@ async function fightSect(cdp, expectedNames, titles) {
     assert(finalState.realm === 2 && finalState.sect.progress.waimen === 3 && finalState.sect.clears === 1, "外门小比应已夺魁");
     assert(finalState.attrs.free === 1 && finalState.attrEarned === 11, "外门夺魁应奖励 1 点属性点");
     assert(finalState.adventure.clears === 1 && finalState.sect.wins === 3, "山外胜场与宗门胜场应保留");
+    assert(finalState.treasures.owned.indexOf("outer_jade_token") >= 0, "外门夺魁应获得外门青玉令");
     const headText = await readText(cdp, ".adventurer-head");
     assert(headText.indexOf("外门魁首") >= 0, "夺魁后角色称号应更新为外门魁首");
     const overflow = await cdp.evaluate("document.documentElement.scrollWidth - innerWidth");

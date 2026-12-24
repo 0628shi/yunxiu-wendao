@@ -7,7 +7,7 @@
   var Game = E.Game;
 
   var SAVE_KEY = "yunxiu-wendao-save-v1";
-  var APP_VERSION = "1.1.0";
+  var APP_VERSION = "1.2.0";
   var JOURNAL_VISIBLE = 20;
   var app = {
     state: null,
@@ -23,6 +23,7 @@
     resetTimer: null,
     resetArmed: false,
     adventureMode: "adventure",
+    panelTab: "overview",
     originDraft: null,
     sound: null
   };
@@ -489,6 +490,9 @@
       '<p class="ceremony-quote">' + escapeHtml(realm.quote) + '</p>' +
       '<div class="ceremony-meta"><svg class="icon" aria-hidden="true"><use href="#icon-check"></use></svg>' + escapeHtml(meta) + '</div>' +
       (result.attrPoints ? '<div class="ceremony-reward">根骨所得 · 属性点 +' + result.attrPoints + '</div>' : '') +
+      (result.newArts && result.newArts.length ? result.newArts.map(function (art) {
+        return '<div class="ceremony-art">悟得' + escapeHtml(art.kind) + ' · 「' + escapeHtml(art.name) + '」</div>';
+      }).join("") : "") +
       '<button class="primary-btn" type="button" data-action="close-modal" data-autofocus>' + (final ? "谨记此心" : "继续修行") + '</button>';
     var shell = modalShell("ceremony", "ceremonyTitle", "breakthrough-modal", body, { noClose: false });
     openModal(shell, "ceremony");
@@ -550,6 +554,7 @@
           '<p class="effect-line" data-upgrade-effect></p>' +
           '<button class="buy-btn" type="button" data-action="buy-upgrade" data-key="' + key + '"></button>' +
         '</div>' +
+        '<p class="technique-extra" data-upgrade-extra></p>' +
       '</article>';
     }).join("");
   }
@@ -792,7 +797,10 @@
           '<h3>' + (trait ? escapeHtml(trait.name) : "本命未定") + '</h3>' +
           '<p class="adventurer-sub">' + (trait ? '本命词条 · ' + escapeHtml(trait.summary) : "尚未择定本命词条") + '</p>' +
         '</div>' +
-        '<span class="points-chip' + (s.attrs.free > 0 ? " has-points" : "") + '" data-adv-points>' + pointsLabel(s.attrs.free) + '</span>' +
+        '<div class="adv-head-side">' +
+          '<span class="points-chip' + (s.attrs.free > 0 ? " has-points" : "") + '" data-adv-points>' + pointsLabel(s.attrs.free) + '</span>' +
+          '<button class="panel-link" type="button" data-action="open-profile">个人面板<span aria-hidden="true">›</span></button>' +
+        '</div>' +
       '</div>' +
       '<div class="attr-grid">' + tiles + '</div>' +
       '<div class="adventurer-foot">' +
@@ -817,14 +825,14 @@
     }).join("") + '</div>';
   }
 
-  function chapterRouteHtml(chapter, progress, active) {
-    return chapter.encounters.map(function (encounter, index) {
+  function chapterRouteHtml(names, progress, active) {
+    return names.map(function (name, index) {
       var reached = index < progress;
       var current = active && index === progress;
       var cls = reached ? " is-done" : (current ? " is-current" : "");
       return '<span class="route-node' + cls + '">' +
         '<span class="route-dot" aria-hidden="true">' + (reached ? "✓" : index + 1) + '</span>' +
-        '<span class="route-name">' + escapeHtml(encounter.name) + '</span>' +
+        '<span class="route-name">' + escapeHtml(name) + '</span>' +
       '</span>';
     }).join("");
   }
@@ -846,7 +854,8 @@
     if (status.completed) btnLabel = "已了结";
     else if (status.lockedReason === "realm") btnLabel = E.REALMS[chapter.unlockStage].name + "开启";
     else if (status.lockedReason === "previous") btnLabel = "先了结前章";
-    else btnLabel = status.progress === 0 ? "入山探祟" : "再战一场";
+    else btnLabel = status.progress === 0 ? "入山探寻" : "继续探寻";
+    var routeNames = ["随机遇怪", "随机遇怪", chapter.encounters[chapter.encounters.length - 1].name];
     return '<article class="card chapter-card ' + cardClass + '" data-chapter-card="' + chapter.id + '">' +
       '<div class="chapter-head">' +
         '<span class="chapter-seal" aria-hidden="true"><small>山外</small><span>' + numeral + '</span></span>' +
@@ -856,11 +865,11 @@
           '<p class="chapter-intro">' + escapeHtml(chapter.intro) + '</p>' +
         '</div>' +
       '</div>' +
-      '<div class="chapter-route" aria-label="本章三战">' + chapterRouteHtml(chapter, status.progress, !status.lockedReason) + '</div>' +
+      '<div class="chapter-route" aria-label="前两次随机遇怪，第三战守关者">' + chapterRouteHtml(routeNames, status.progress, !status.lockedReason) + '</div>' +
       '<div class="chapter-foot">' +
         '<span class="chapter-reward">' + rewardText + '</span>' +
         '<button class="chapter-btn" type="button"' +
-          (canClick ? ' data-action="open-adventure" data-chapter="' + chapter.id + '"' : " disabled") + '>' + btnLabel + '</button>' +
+          (canClick ? ' data-action="explore-adventure" data-chapter="' + chapter.id + '"' : " disabled") + '>' + btnLabel + '</button>' +
       '</div>' +
     '</article>';
   }
@@ -892,7 +901,7 @@
           '<p class="chapter-intro">' + escapeHtml(tier.intro) + '</p>' +
         '</div>' +
       '</div>' +
-      '<div class="chapter-route" aria-label="擂台三场">' + chapterRouteHtml({ encounters: tier.opponents }, status.progress, !status.lockedReason) + '</div>' +
+      '<div class="chapter-route" aria-label="擂台三场">' + chapterRouteHtml(tier.opponents.map(function (opponent) { return opponent.name; }), status.progress, !status.lockedReason) + '</div>' +
       '<div class="chapter-foot">' +
         '<span class="chapter-reward">' + rewardText + '</span>' +
         '<button class="chapter-btn" type="button"' +
@@ -914,7 +923,7 @@
           (stats.sectClears >= E.SECT_TIERS.length ? '<div class="finished-note"><strong>五擂留名</strong><p>长老令已入囊中，青岚宗藏经阁从此为你敞开。山高水长，仍可回庐静修。</p></div>' : "");
     } else {
       panel = s.realm < 1
-        ? lockedView("cave", "icon-adventure", "山外有祟，尚待出庐", "破入炼气二层，便可循着松针上的妖气下山历练。每一卷三战，首通了结可得一枚属性点；战斗不伤性命，可从容再来。", "炼气二层开启")
+        ? lockedView("cave", "icon-adventure", "山外有祟，尚待出庐", "破入炼气二层，便可循着松针上的妖气下山历练。每次探寻随机遇到本卷妖物，可攻击，也可敛息退走；第三胜必遇守关者，了结一卷得属性点、术法与宝物。", "炼气二层开启")
         : '<div class="chapter-list">' + E.ADVENTURES.map(chapterCardHtml).join("") + '</div>' +
           (stats.adventureClears >= E.ADVENTURES.length ? '<div class="finished-note"><strong>六卷皆了</strong><p>山外再无祟，心门已自开。可往宗门擂台一展所学，或回庐静修。</p></div>' : "");
     }
@@ -922,7 +931,7 @@
       '<header class="page-heading">' +
         '<p class="eyebrow">山外山 · 剑下道</p>' +
         '<h2>历练</h2>' +
-        '<p class="page-lede">山外有祟，宗内有擂。以战证道，点到为止；败者不折修为，只当多认得一位对手。</p>' +
+        '<p class="page-lede">山外有祟，宗内有擂。入山探寻会随机遇怪，可迎战，也可敛息退走；点到为止，败者不折修为，只当多认得一位对手。</p>' +
       '</header>' +
       characterCardHtml() +
       adventureSubnavHtml(s) +
@@ -1117,10 +1126,242 @@
     renderAll();
     updateLive(now);
     announce(E.ATTRS[attr].name + " +1，当前 " + res.value + "；尚余 " + res.remaining + " 点。");
+    if (app.modalOpen && app.modalKind === "profile") {
+      openProfileModal('[data-action="allocate-attr"][data-attr="' + attr + '"]');
+    }
+    if (Date.now() - app.lastSave > 4500) writeSave();
+  }
+
+  /* ---------- 个人面板：根骨、术法与宝物 ---------- */
+  function panelFreeChip(points) {
+    return '<span class="panel-free' + (points > 0 ? "" : " is-zero") + '" data-panel-free>' + pointsLabel(points) + '</span>';
+  }
+
+  function panelTabsHtml(activeTab) {
+    var s = app.state;
+    var tabs = [
+      { id: "overview", label: "根骨", sub: "属性 · 战绩" },
+      { id: "arts", label: "术法", sub: s.arts.equipped.length + " / " + E.ART_SLOTS + " 运转" },
+      { id: "treasures", label: "宝物", sub: s.treasures.owned.length + " / " + E.TREASURES.length + " 已得" }
+    ];
+    return '<div class="panel-tabs" role="tablist" aria-label="个人面板栏目">' + tabs.map(function (tab) {
+      var active = tab.id === activeTab;
+      return '<button class="panel-tab' + (active ? " is-active" : "") + '" type="button" role="tab" aria-selected="' + (active ? "true" : "false") +
+        '" aria-controls="panelBody" data-action="panel-tab" data-tab="' + tab.id + '"' + (active ? " data-autofocus" : "") + '>' +
+        '<span>' + tab.label + '</span><small>' + escapeHtml(tab.sub) + '</small></button>';
+    }).join("") + '</div>';
+  }
+
+  function panelAttrTileHtml(combat, key) {
+    var s = app.state;
+    var def = E.ATTRS[key];
+    return '<div class="panel-attr">' +
+      '<span class="attr-glyph" aria-hidden="true">' + def.glyph + '</span>' +
+      '<div class="panel-attr-copy">' +
+        '<small>' + def.name + '</small>' +
+        '<strong data-profile-attr="' + key + '">' + combat.attrs[key] + '</strong>' +
+        '<em>' + def.short + '</em>' +
+      '</div>' +
+      '<button class="attr-plus" type="button" data-action="allocate-attr" data-attr="' + key + '"' +
+        ' aria-label="为' + def.name + '分配一点属性" title="' + escapeHtml(def.per) + '"' + (s.attrs.free > 0 ? "" : " disabled") + '>+</button>' +
+    '</div>';
+  }
+
+  function panelTechEffectHtml(key, ms) {
+    var unit = key === "array" ? "" : "%";
+    var step = key === "marrow" ? 2 : 1;
+    var current = ms.value > 0 ? "+" + (key === "array" ? Math.round(ms.value) : Math.round(ms.value * 100)) + unit : "尚未获得";
+    return '<div class="tech-effect"><strong>' + escapeHtml(E.UPGRADES[key].name) + '</strong>' +
+      '每 ' + ms.every + ' 重 ' + ms.label + ' +' + step + unit + ' · <b>' + current + '</b></div>';
+  }
+
+  function panelOverviewHtml() {
+    var s = app.state;
+    var combat = Game.getCombatStats(s);
+    var stats = Game.getStats(s);
+    var ms = Game.getTechniqueBonuses(s);
+    var attrHtml = E.ATTR_KEYS.map(function (key) { return panelAttrTileHtml(combat, key); }).join("");
+    var statItems = [
+      ["气血上限", fmtInt(combat.maxHp)],
+      ["攻击", fmtInt(combat.attack)],
+      ["护体", fmtInt(combat.defense)],
+      ["会心", fmtPct(combat.critChance)],
+      ["会心伤害", "×" + fmtMult(combat.critMult)],
+      ["闪避", fmtPct(combat.dodge)],
+      ["术法威力", "+" + Math.round(combat.spellPct * 100) + "%"],
+      ["每回合回复", fmtPct(combat.regenPct)]
+    ];
+    var records = [
+      ["入山", fmtInt(stats.day) + " 日"],
+      ["吐纳", fmtInt(stats.taps) + " 次"],
+      ["山外了结", stats.adventureClears + " / " + E.ADVENTURES.length],
+      ["宗门夺魁", stats.sectClears + " / " + E.SECT_TIERS.length],
+      ["斗法胜场", fmtInt(stats.adventureWins + stats.sectWins)],
+      ["遁走次数", fmtInt(stats.flees)],
+      ["已学术法", stats.artsLearned + " / " + E.ARTS.length],
+      ["已得宝物", stats.treasuresOwned + " / " + E.TREASURES.length]
+    ];
+    return '<div class="panel-section">' +
+        '<div class="panel-section-title">根骨分配' + panelFreeChip(s.attrs.free) + '</div>' +
+        '<div class="panel-attr-grid">' + attrHtml + '</div>' +
+      '</div>' +
+      '<div class="panel-section">' +
+        '<div class="panel-section-title">斗法面板 <span>已计词条、功法、术法与宝物</span></div>' +
+        '<div class="panel-stats-grid" data-profile-stats>' + statItems.map(function (item) {
+          return '<div class="panel-stat"><span>' + item[0] + '</span><strong>' + item[1] + '</strong></div>';
+        }).join("") + '</div>' +
+      '</div>' +
+      '<div class="panel-section">' +
+        '<div class="panel-section-title">功法附加特效 <span>随功法重数累积</span></div>' +
+        '<div class="tech-effect-list">' + E.UPGRADE_KEYS.map(function (key) { return panelTechEffectHtml(key, ms[key]); }).join("") + '</div>' +
+      '</div>' +
+      '<div class="panel-section">' +
+        '<div class="panel-section-title">修士履历 <span>山间岁月，皆有数</span></div>' +
+        '<div class="panel-records" data-profile-records>' + records.map(function (item) {
+          return '<div class="panel-record"><span>' + item[0] + '</span><strong>' + item[1] + '</strong></div>';
+        }).join("") + '</div>' +
+      '</div>';
+  }
+
+  function panelArtsHtml() {
+    var s = app.state;
+    var slots = "";
+    for (var i = 0; i < E.ART_SLOTS; i++) {
+      var art = E.ART_BY_ID[s.arts.equipped[i]];
+      slots += '<div class="equip-slot' + (art ? " is-filled" : " is-empty") + '"><span>术法栏 ' + (i + 1) + '</span><strong>' +
+        (art ? escapeHtml(art.name) : "虚位以待") + '</strong></div>';
+    }
+    var entries = E.ARTS.map(function (art) {
+      var learned = s.arts.learned.indexOf(art.id) >= 0;
+      var equipped = s.arts.equipped.indexOf(art.id) >= 0;
+      var label = !learned ? "未悟得" : (equipped ? "收功" : "运转");
+      return '<div class="art-entry' + (equipped ? " is-equipped" : "") + (learned ? "" : " is-locked") + '" data-art-entry="' + art.id + '">' +
+        '<span class="entry-glyph" aria-hidden="true">' + escapeHtml(art.glyph) + '</span>' +
+        '<div class="entry-main">' +
+          '<div class="entry-title"><strong>' + escapeHtml(art.name) + '</strong><span class="entry-tag is-kind">' + escapeHtml(art.kind) + '</span></div>' +
+          '<p class="entry-desc">' + escapeHtml(art.desc) + '</p>' +
+          (learned ? '<p class="entry-flavor">' + escapeHtml(art.flavor) + '</p>' : '<p class="entry-flavor">习得方式：' + escapeHtml(art.sourceLabel) + '</p>') +
+        '</div>' +
+        '<button class="entry-btn' + (equipped ? " is-remove" : "") + '" type="button" data-action="toggle-art" data-art="' + art.id + '"' + (learned ? "" : " disabled") + '>' + label + '</button>' +
+      '</div>';
+    }).join("");
+    return '<p class="panel-hint">术法按回合自动运转，不耗灵气；至多同时运转 ' + E.ART_SLOTS + ' 门，可在此收功或更换。已悟得 ' +
+      s.arts.learned.length + ' / ' + E.ARTS.length + ' 门：每一卷首通、以及炼气二层的第一次破境，都会留下一门术法。</p>' +
+      '<div class="equip-slots">' + slots + '</div>' + entries;
+  }
+
+  function panelTreasuresHtml() {
+    var s = app.state;
+    var slots = E.TREASURE_SLOT_KEYS.map(function (slot) {
+      var item = E.TREASURE_BY_ID[s.treasures.equipped[slot]];
+      return '<div class="equip-slot' + (item ? " is-filled" : " is-empty") + '"><span>' + E.TREASURE_SLOTS[slot] + '</span><strong>' +
+        (item ? escapeHtml(item.name) : "虚位以待") + '</strong></div>';
+    }).join("");
+    var entries = E.TREASURES.filter(function (item) { return s.treasures.owned.indexOf(item.id) >= 0; }).map(function (item) {
+      var equipped = s.treasures.equipped[item.slot] === item.id;
+      return '<div class="treasure-entry' + (equipped ? " is-equipped" : "") + '" data-treasure-entry="' + item.id + '">' +
+        '<span class="entry-glyph" aria-hidden="true">' + escapeHtml(item.glyph) + '</span>' +
+        '<div class="entry-main">' +
+          '<div class="entry-title"><strong>' + escapeHtml(item.name) + '</strong><span class="entry-tag is-rarity">' + escapeHtml(item.rarity) + '</span><span class="entry-tag">' + E.TREASURE_SLOT_LABELS[item.slot] + '</span></div>' +
+          '<p class="entry-desc">' + escapeHtml(item.desc) + '</p>' +
+          '<p class="entry-flavor">' + escapeHtml(item.flavor) + '</p>' +
+        '</div>' +
+        '<button class="entry-btn' + (equipped ? " is-remove" : "") + '" type="button" data-action="toggle-treasure" data-treasure="' + item.id + '">' + (equipped ? "卸下" : "装备") + '</button>' +
+      '</div>';
+    }).join("");
+    return '<p class="panel-hint">入山首通、宗门夺魁，或寻常遇怪时的偶得，都会留下宝物。已得 ' + s.treasures.owned.length + ' / ' + E.TREASURES.length +
+      ' 件；每一类可佩一件，同类更换即自动替换，无需花费。</p>' +
+      '<div class="equip-slots three">' + slots + '</div>' +
+      (entries || '<div class="panel-empty">尚未寻得宝物。入山除祟、参加宗门大比，寻常遇怪时也可能掉落——不妨先去「历练」走一遭。</div>');
+  }
+
+  function openProfileModal(focusSelector) {
+    if (!app.state) return;
+    if (app.modalOpen && app.modalKind !== "profile") return;
+    var s = app.state;
+    if (!s.traits.chosen) return;
+    if (["overview", "arts", "treasures"].indexOf(app.panelTab) < 0) app.panelTab = "overview";
+    var tab = app.panelTab;
+    var trait = Game.getTrait(s);
+    var title = Game.getPlayerTitle(s);
+    var body =
+      '<div class="profile-head">' +
+        '<span class="profile-seal" aria-hidden="true">' + escapeHtml(trait ? trait.glyph : "修") + '</span>' +
+        '<div class="profile-id">' +
+          '<p class="modal-kicker">个人面板 · 修士档案</p>' +
+          '<h3 id="profileTitle">' + escapeHtml(title) + '</h3>' +
+          '<p class="profile-sub">' + escapeHtml(E.REALMS[s.realm].name) + ' · 本命词条「' + escapeHtml(trait ? trait.name : "未定") + '」</p>' +
+        '</div>' +
+      '</div>' +
+      panelTabsHtml(tab) +
+      '<div class="panel-body" id="panelBody" role="tabpanel" aria-label="' + tab + '">' +
+        (tab === "overview" ? panelOverviewHtml() : (tab === "arts" ? panelArtsHtml() : panelTreasuresHtml())) +
+      '</div>';
+    openModal(modalShell("profile", "profileTitle", "profile-modal", body), "profile");
+    if (focusSelector) {
+      window.setTimeout(function () {
+        var target = $("#modalRoot " + focusSelector);
+        if (target && !target.disabled) {
+          try { target.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
+        }
+      }, 75);
+    }
+  }
+
+  function setPanelTab(tab) {
+    if (["overview", "arts", "treasures"].indexOf(tab) < 0) return;
+    app.panelTab = tab;
+    Sound.tap();
+    openProfileModal('[data-action="panel-tab"][data-tab="' + tab + '"]');
+  }
+
+  function doToggleArt(button) {
+    var id = button.getAttribute("data-art");
+    var now = Date.now();
+    var res = Game.toggleArt(app.state, id);
+    if (!res.ok) {
+      if (res.reason === "full") toast("术法栏已满，先收功一门再运转");
+      else if (res.reason === "locked") toast("尚未悟得此术法");
+      return;
+    }
+    app.dirty = true;
+    Sound.tap();
+    vibrate(7);
+    renderAll();
+    updateLive(now);
+    openProfileModal('[data-action="toggle-art"][data-art="' + id + '"]');
+    toast((res.equipped ? "运转" : "收功") + " · " + res.name);
+    announce("术法「" + res.name + "」" + (res.equipped ? "已运转" : "已收功") + "，当前运转 " + res.equippedCount + " 门。");
+    if (Date.now() - app.lastSave > 4500) writeSave();
+  }
+
+  function doToggleTreasure(button) {
+    var id = button.getAttribute("data-treasure");
+    var now = Date.now();
+    var res = Game.toggleTreasure(app.state, id);
+    if (!res.ok) {
+      if (res.reason === "locked") toast("尚未寻得此宝物");
+      return;
+    }
+    app.dirty = true;
+    Sound.tap();
+    vibrate(7);
+    renderAll();
+    updateLive(now);
+    openProfileModal('[data-action="toggle-treasure"][data-treasure="' + id + '"]');
+    toast((res.equipped ? "已装备" : "已卸下") + " · " + res.name);
+    announce("宝物「" + res.name + "」" + (res.equipped ? "已装备" : "已卸下") + "。");
     if (Date.now() - app.lastSave > 4500) writeSave();
   }
 
   /* ---------- 战斗：战前、结算与实录 ---------- */
+  function artsChipsHtml(arts) {
+    if (!arts || !arts.length) return '<div class="duel-arts is-empty">尚未运转术法 · 可在个人面板中装配</div>';
+    return '<div class="duel-arts"><span>运转术法</span>' + arts.map(function (art) {
+      return '<span class="art-chip">' + escapeHtml(art.name) + '</span>';
+    }).join("") + '</div>';
+  }
+
   function duelPreviewHtml(info) {
     var s = app.state;
     var p = info.player;
@@ -1144,27 +1385,49 @@
 
   function battleIntroBody(info, mode, id) {
     var isAdventure = mode === "adventure";
+    var index = isAdventure ? info.progress : info.index;
     var kicker = isAdventure
-      ? info.chapter.subtitle + " · 第 " + (info.index + 1) + " / " + info.total + " 战"
-      : "宗门大比 · " + info.tier.name + " · 第 " + (info.index + 1) + " / " + info.total + " 场";
+      ? info.chapter.subtitle + " · 第 " + (index + 1) + " / " + info.total + " 战" + (info.boss ? " · 守关者" : " · 偶遇")
+      : "宗门大比 · " + info.tier.name + " · 第 " + (index + 1) + " / " + info.total + " 场";
+    var actions;
+    if (isAdventure) {
+      actions = '<p class="encounter-tip">可迎战，也可敛息退走。逃跑不扣资源、不推进进度；属性不变时，此战结局不会改变。</p>' +
+        '<div class="encounter-actions">' +
+          '<button class="primary-btn" type="button" data-action="fight-adventure" data-chapter="' + info.chapter.id +
+            '" data-encounter="' + escapeHtml(info.encounter.name) + '" data-autofocus>攻击</button>' +
+          '<button class="ghost-btn" type="button" data-action="flee-adventure" data-chapter="' + info.chapter.id + '">逃跑</button>' +
+        '</div>';
+    } else {
+      actions = '<button class="primary-btn" type="button" data-action="start-sect" data-tier="' + id + '" data-autofocus>迎战</button>';
+    }
     return '<p class="modal-kicker">' + escapeHtml(kicker) + '</p>' +
       '<h3 class="battle-title" id="battleIntroTitle">' + escapeHtml(info.enemy.name) + '</h3>' +
       '<p class="battle-enemy-title">' + escapeHtml(info.enemy.title) + '</p>' +
       '<p class="battle-story">' + escapeHtml(info.encounter.story) + '</p>' +
       duelPreviewHtml(info) +
-      '<button class="primary-btn" type="button" data-action="' + (isAdventure ? "start-adventure" : "start-sect") + '" data-' +
-        (isAdventure ? "chapter" : "tier") + '="' + id + '" data-autofocus>迎战</button>';
+      artsChipsHtml(info.arts) +
+      actions;
   }
 
-  function openAdventureIntro(chapterId) {
+  function openEncounterModal(info) {
+    var member = modalShell("battle-intro", "battleIntroTitle", "battle-modal", battleIntroBody(info, "adventure", info.chapter.id));
+    openModal(member, "battle-intro");
+  }
+
+  function doExploreAdventure(chapterId) {
     if (app.modalOpen) return;
-    var info = Game.getAdventureEncounter(app.state, chapterId);
+    var now = Date.now();
+    var info = Game.exploreAdventure(app.state, chapterId, now);
     if (!info.ok) {
       toast(info.reason === "previous" ? "先了结前一卷，再入此山" : (info.reason === "done" ? "此卷已了" : "境界未至，山门未开"));
       return;
     }
-    var member = modalShell("battle-intro", "battleIntroTitle", "battle-modal", battleIntroBody(info, "adventure", chapterId));
-    openModal(member, "battle-intro");
+    app.dirty = true;
+    writeSave();
+    renderAll();
+    updateLive(now);
+    openEncounterModal(info);
+    announce("入山探寻，遇见「" + info.enemy.name + "」。攻击还是逃跑？");
   }
 
   function openSectIntro(tierId) {
@@ -1178,18 +1441,7 @@
     openModal(member, "battle-intro");
   }
 
-  function doStartBattle(mode, id) {
-    var now = Date.now();
-    var res = mode === "adventure"
-      ? Game.challengeAdventure(app.state, id, now)
-      : Game.challengeSect(app.state, id, now);
-    if (!res.ok) {
-      closeModal();
-      renderAll();
-      updateLive(now);
-      toast(res.reason === "previous" ? "需先了结前一关" : (res.reason === "done" ? "此关已了" : "境界未至，暂不可战"));
-      return;
-    }
+  function finishBattle(res, now) {
     app.dirty = true;
     writeSave();
     renderAll();
@@ -1201,6 +1453,53 @@
     vibrate(res.win ? 24 : 14);
     openBattleResultModal(res);
     announce((res.win ? "斗法获胜：" : "斗法落败：") + res.enemy.name + "，" + res.roundCount + " 回合。" + res.endingText);
+  }
+
+  function doFightAdventure(button) {
+    if (!app.modalOpen || app.modalKind !== "battle-intro") return;
+    var chapterId = button.getAttribute("data-chapter");
+    var encounterName = button.getAttribute("data-encounter");
+    var now = Date.now();
+    var res = Game.fightAdventureEncounter(app.state, chapterId, encounterName, now);
+    if (!res.ok) {
+      closeModal();
+      renderAll();
+      updateLive(now);
+      toast(res.reason === "previous" ? "需先了结前一关" : (res.reason === "done" ? "此关已了" : "境界未至，暂不可战"));
+      return;
+    }
+    finishBattle(res, now);
+  }
+
+  function doFleeAdventure(button) {
+    if (!app.modalOpen || app.modalKind !== "battle-intro") return;
+    var chapterId = button.getAttribute("data-chapter");
+    var now = Date.now();
+    var res = Game.fleeAdventure(app.state, chapterId, now);
+    if (!res.ok) { toast("山风忽紧，退路已断"); return; }
+    app.dirty = true;
+    writeSave();
+    closeModal();
+    renderAll();
+    updateLive(now);
+    Sound.tap();
+    vibrate(6);
+    toast("你敛息退走，未动干戈");
+    announce("你选择逃跑，敛息退走。未得战利品，进度未变。");
+  }
+
+  function doStartSectBattle(tierId) {
+    if (!app.modalOpen) return;
+    var now = Date.now();
+    var res = Game.challengeSect(app.state, tierId, now);
+    if (!res.ok) {
+      closeModal();
+      renderAll();
+      updateLive(now);
+      toast(res.reason === "previous" ? "需先夺得前一擂魁首" : (res.reason === "done" ? "此擂已夺魁" : "境界未至，擂台未开"));
+      return;
+    }
+    finishBattle(res, now);
   }
 
   function openBattleResultModal(res) {
@@ -1218,14 +1517,20 @@
       : "你负伤退开，所幸道心未损。斗法点到为止，不伤性命。");
     if (!win) note += " 属性不变时，此战结局不会改变；可分配属性点或提升境界后再来。";
     var rewardHtml = "";
+    var chips = [];
     if (complete && res.reward) {
-      var chips = [];
       if (!isAdventure && res.newTitle) chips.push('<span class="reward-pill is-title">称号 · ' + escapeHtml(res.newTitle) + '</span>');
       if (res.reward.attrPoints > 0) chips.push('<span class="reward-pill is-title">属性点 +' + res.reward.attrPoints + '</span>');
       if (res.reward.qi > 0) chips.push('<span class="reward-pill">灵气 +' + fmtInt(res.reward.qi) + '</span>');
       if (res.reward.herbs > 0) chips.push('<span class="reward-pill">青元草 +' + fmtInt(res.reward.herbs) + '</span>');
-      rewardHtml = '<div class="battle-reward-line">' + chips.join("") + '</div>';
     }
+    (res.newArts || []).forEach(function (art) {
+      chips.push('<span class="reward-pill is-art">术法 · ' + escapeHtml(art.name) + '</span>');
+    });
+    (res.newTreasures || []).forEach(function (item) {
+      chips.push('<span class="reward-pill is-treasure">宝物 · ' + escapeHtml(item.name) + '</span>');
+    });
+    if (chips.length) rewardHtml = '<div class="battle-reward-line">' + chips.join("") + '</div>';
     var playerPct = Math.max(0, Math.min(100, (res.playerHp / res.playerMaxHp) * 100));
     var enemyPct = Math.max(0, Math.min(100, (res.enemyHp / res.enemyMaxHp) * 100));
     var logs = res.rounds.map(function (line) {
@@ -1296,6 +1601,8 @@
       var level = s.upgrades[key];
       setText($("[data-upgrade-level]", card), level === 0 ? "尚未参悟" : "第 " + level + " 重");
       setText($("[data-upgrade-effect]", card), upgradeEffectText(s, key));
+      var extra = $("[data-upgrade-extra]", card);
+      if (extra) setText(extra, techniqueExtraText(s, key));
       toggleClass(card, "is-locked", !info.unlocked);
       toggleClass(card, "is-affordable", info.affordable);
       var btn = $("[data-action='buy-upgrade']", card);
@@ -1314,6 +1621,17 @@
       setText(btn, label);
       setDisabled(btn, !canClick);
     });
+  }
+
+  function techniqueExtraText(state, key) {
+    var ms = Game.getTechniqueBonuses(state)[key];
+    if (!ms) return "";
+    var unit = key === "array" ? "" : "%";
+    var step = key === "marrow" ? 2 : 1;
+    var current = ms.value > 0
+      ? "现 +" + (key === "array" ? Math.round(ms.value) : Math.round(ms.value * 100)) + unit
+      : "尚未获得";
+    return "功法特效：每 " + ms.every + " 重 " + ms.label + " +" + step + unit + "（" + current + "）";
   }
 
   function plotState(plot, now, growMs) {
@@ -1696,7 +2014,8 @@
     updateLive(now);
     writeSave();
     openBreakthroughModal(res);
-    announce("破境成功，已至" + res.realm.name + "。" + res.realm.quote + (res.attrPoints ? "根骨所得，属性点加 " + res.attrPoints + "。" : ""));
+    announce("破境成功，已至" + res.realm.name + "。" + res.realm.quote + (res.attrPoints ? "根骨所得，属性点加 " + res.attrPoints + "。" : "") +
+      (res.newArts && res.newArts.length ? "悟得" + res.newArts.map(function (art) { return art.name; }).join("、") + "。" : ""));
   }
 
   function doBuyUpgrade(button) {
@@ -1854,10 +2173,15 @@
       case "confirm-origin": doConfirmOrigin(); break;
       case "allocate-attr": doAllocateAttr(element); break;
       case "adventure-mode": setAdventureMode(element.getAttribute("data-mode")); break;
-      case "open-adventure": openAdventureIntro(element.getAttribute("data-chapter")); break;
+      case "explore-adventure": doExploreAdventure(element.getAttribute("data-chapter")); break;
+      case "fight-adventure": doFightAdventure(element); break;
+      case "flee-adventure": doFleeAdventure(element); break;
       case "open-sect": openSectIntro(element.getAttribute("data-tier")); break;
-      case "start-adventure": doStartBattle("adventure", element.getAttribute("data-chapter")); break;
-      case "start-sect": doStartBattle("sect", element.getAttribute("data-tier")); break;
+      case "start-sect": doStartSectBattle(element.getAttribute("data-tier")); break;
+      case "open-profile": openProfileModal(); break;
+      case "panel-tab": setPanelTab(element.getAttribute("data-tab")); break;
+      case "toggle-art": doToggleArt(element); break;
+      case "toggle-treasure": doToggleTreasure(element); break;
       default: break;
     }
   }

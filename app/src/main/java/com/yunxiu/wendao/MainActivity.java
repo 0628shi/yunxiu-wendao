@@ -212,7 +212,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public String getVersion() {
-            return "1.1.0";
+            return "1.2.0";
         }
     }
 }

@@ -9,7 +9,7 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
 
-  var VERSION = 2;
+  var VERSION = 3;
   var PLOT_COUNT = 3;
   var GARDEN_MAX_LEVEL = 12;
   var OFFLINE_MIN_SECONDS = 90;
@@ -211,7 +211,7 @@
   // 山外除祟：六卷剧情，每卷三战。数值按「同境界、均衡加点、无词条」的修士校准。
   var ADVENTURES = [
     {
-      id: "qinglan", volume: "卷一", title: "青岚狐影", subtitle: "青岚山外 · 三战",
+      id: "qinglan", volume: "卷一", title: "青岚狐影", subtitle: "青岚山外 · 随机遇怪",
       unlockStage: 1, requires: null, reward: { qi: 120, herbs: 3, attrPoints: 1 },
       intro: "青岚村近来夜夜失谷。你循着松针上的赤色狐毛入山，却发现这场「狐祟」背后，藏着一场说不出口的饥荒。",
       clearTitle: "狐影散尽",
@@ -235,7 +235,7 @@
       ]
     },
     {
-      id: "heishui", volume: "卷二", title: "黑水瘟祟", subtitle: "黑水镇 · 三战",
+      id: "heishui", volume: "卷二", title: "黑水瘟祟", subtitle: "黑水镇 · 随机遇怪",
       unlockStage: 4, requires: "qinglan", reward: { qi: 900, herbs: 5, attrPoints: 1 },
       intro: "黑水镇的井一夜之间变得漆黑，镇民上吐下泻。你顺着一缕若有若无的腥风，走进了镇外的芦苇荡。",
       clearTitle: "黑水复清",
@@ -259,7 +259,7 @@
       ]
     },
     {
-      id: "jianzhong", volume: "卷三", title: "落霞剑冢", subtitle: "古战场 · 三战",
+      id: "jianzhong", volume: "卷三", title: "落霞剑冢", subtitle: "古战场 · 随机遇怪",
       unlockStage: 7, requires: "heishui", reward: { qi: 7000, herbs: 8, attrPoints: 1 },
       intro: "落霞古渡外有一片无碑的荒丘，传闻每逢雨夜便有金铁交鸣。你踏入剑冢时，百柄断剑同时轻颤，仿佛在等一个持剑的人。",
       clearTitle: "万剑归土",
@@ -283,7 +283,7 @@
       ]
     },
     {
-      id: "yunmeng", volume: "卷四", title: "云梦蜃楼", subtitle: "云梦泽 · 三战",
+      id: "yunmeng", volume: "卷四", title: "云梦蜃楼", subtitle: "云梦泽 · 随机遇怪",
       unlockStage: 10, requires: "jianzhong", reward: { qi: 90000, herbs: 12, attrPoints: 1 },
       intro: "云梦泽上凭空浮起一座朱楼。往来的舟子说，那楼里有故人，有未竟的愿，也有再回不去的故乡。你知道，那是蜃妖吐出的梦。",
       clearTitle: "一梦醒来",
@@ -307,7 +307,7 @@
       ]
     },
     {
-      id: "guixu", volume: "卷五", title: "归墟潮妖", subtitle: "归墟海眼 · 三战",
+      id: "guixu", volume: "卷五", title: "归墟潮妖", subtitle: "归墟海眼 · 随机遇怪",
       unlockStage: 13, requires: "yunmeng", reward: { qi: 1200000, herbs: 18, attrPoints: 1 },
       intro: "归墟海眼夜夜潮鸣，沿海渔村连月不敢出船。你立在海崖上，看见黑潮里有一双幽蓝的眼睛，正望着岸上的灯火。",
       clearTitle: "潮退灯明",
@@ -331,7 +331,7 @@
       ]
     },
     {
-      id: "tianmen", volume: "卷六", title: "天门问心", subtitle: "心魔幻境 · 三战",
+      id: "tianmen", volume: "卷六", title: "天门问心", subtitle: "心魔幻境 · 随机遇怪",
       unlockStage: 16, requires: "guixu", reward: { qi: 12000000, herbs: 25, attrPoints: 1 },
       intro: "元婴圆满之日，你在庐中闭目，却见一道天门横在识海。门内走出三个与你一模一样的人，分别捧着贪念、惧念与不甘。此战无剑，唯有问心。",
       clearTitle: "心门自开",
@@ -357,6 +357,195 @@
   ];
   var ADVENTURE_BY_ID = {};
   ADVENTURES.forEach(function (chapter, index) { chapter.index = index; ADVENTURE_BY_ID[chapter.id] = chapter; });
+
+  // 每一卷额外的一种野生遭遇；前两次「探寻」在普通遭遇里随机，第三次必遇守关者。
+  var ADVENTURE_WILDS = {
+    qinglan: [
+      {
+        name: "迷路月兔", title: "误食灵谷的月兔", hp: 72, attack: 21, defense: 2, dodge: 0.04,
+        story: "草丛里滚出一团雪白，一只圆滚滚的月兔嘴边还沾着灵谷壳，惊慌地想往树洞里钻。",
+        victory: "月兔丢下两颗啃了一半的灵果，一蹦一跳地消失在月色里。"
+      }
+    ],
+    heishui: [
+      {
+        name: "泥沼水蛭", title: "井脉里的吸血妖虫", hp: 195, attack: 45, defense: 8, dodge: 0.02,
+        story: "芦苇根下钻出一条腕口粗的墨绿水蛭，吸盘一张一合，带着井底特有的腥甜味。",
+        victory: "水蛭缩成一团缩回泥里，井边的腐臭竟随之淡了几分。"
+      }
+    ],
+    jianzhong: [
+      {
+        name: "游荡剑灵", title: "无主断剑的一点灵光", hp: 310, attack: 65, defense: 17, dodge: 0.03,
+        story: "一截断剑从土中自行飞出，绕着你转了半圈，像是在打量来者是否配得上它的剑意。",
+        victory: "断剑轻轻嗡鸣一声，调转剑柄朝你点了三下，才恋恋不舍地落回土里。"
+      }
+    ],
+    yunmeng: [
+      {
+        name: "引路萤妖", title: "朱楼檐下的灯火", hp: 450, attack: 92, defense: 24, dodge: 0.03,
+        story: "一盏青灯摇曳着飘近，灯罩里困着上百只萤火。它们撞着灯壁，拼出一行残缺的字：『别上去』。",
+        victory: "灯罩碎裂，萤火像一场倒着下的雨四散飞走；朱楼的方向，那行字却留在了你心里。"
+      }
+    ],
+    guixu: [
+      {
+        name: "礁隙巨蟹", title: "潮退时横行的小霸", hp: 560, attack: 116, defense: 31, dodge: 0.02,
+        story: "退潮后的礁石缝里，一只青壳巨蟹横着身子堵住去路，两只大螯高高举起，壳上还挂着半张破渔网。",
+        victory: "巨蟹松开断掉的半截螯，横着退进礁石缝，顺手把那张破渔网也拖了回去。"
+      }
+    ],
+    tianmen: [
+      {
+        name: "镜中旧我", title: "尚未放下的旧事", hp: 670, attack: 138, defense: 37, dodge: 0.03,
+        story: "心门里浮出一面旧铜镜。镜中是你初入山门的模样，抱着一捆湿柴，在雨里笑得毫无来由。",
+        victory: "镜面碎成粼粼水光。那个年少的你朝现在的你挥了挥手，转身走进山路尽头的晨雾。"
+      }
+    ]
+  };
+
+  /* ---------- 术法神通 ---------- */
+  var ART_SLOTS = 2;
+  var ARTS = [
+    {
+      id: "qi_blade", name: "引气剑诀", glyph: "剑", kind: "术法",
+      source: { type: "realm", stage: 1 }, sourceLabel: "炼气二层 · 自悟",
+      desc: "每 3 回合，引气化剑，本次攻击伤害 ×1.6。",
+      flavor: "气随意转，一呼一吸皆可成剑。",
+      effect: { kind: "strike", every: 3, mult: 1.6 }
+    },
+    {
+      id: "spring_heal", name: "青木回春诀", glyph: "木", kind: "术法",
+      source: { type: "adventure", chapter: "qinglan" }, sourceLabel: "了结「青岚狐影」所得",
+      desc: "每 4 回合，回复气血上限的 15%。",
+      flavor: "白婆婆临别时塞来一枚木牌：草木无情，却最知疼人。",
+      effect: { kind: "heal", every: 4, pct: 0.15 }
+    },
+    {
+      id: "tortoise_guard", name: "玄龟护体诀", glyph: "龟", kind: "术法",
+      source: { type: "adventure", chapter: "heishui" }, sourceLabel: "了结「黑水瘟祟」所得",
+      desc: "每 4 回合，凝甲护身：下一次受到的攻击伤害 −35%。",
+      flavor: "玄水蟒的内丹上刻着一圈龟甲纹，触之温润如活物。",
+      effect: { kind: "guard", every: 4, reduction: 0.35 }
+    },
+    {
+      id: "thunder_finger", name: "惊雷指", glyph: "雷", kind: "术法",
+      source: { type: "adventure", chapter: "jianzhong" }, sourceLabel: "了结「落霞剑冢」所得",
+      desc: "每 4 回合，引雷追加一击，造成攻击力 90% 的真实伤害。",
+      flavor: "断剑上残留的剑意化为一式指诀，起手时隐有雷声滚过云端。",
+      effect: { kind: "pierce", every: 4, mult: 0.9 }
+    },
+    {
+      id: "mirror_flower", name: "镜花水月", glyph: "镜", kind: "神通",
+      source: { type: "adventure", chapter: "yunmeng" }, sourceLabel: "了结「云梦蜃楼」所得",
+      desc: "每 5 回合，幻相惑敌：对手接下来 2 次攻击伤害 −25%。",
+      flavor: "蜃气凝成一面小镜，照见的永远不是你此刻的模样。",
+      effect: { kind: "weaken", every: 5, turns: 2, reduction: 0.25 }
+    },
+    {
+      id: "star_sword", name: "星河剑域", glyph: "星", kind: "神通",
+      source: { type: "adventure", chapter: "guixu" }, sourceLabel: "了结「归墟潮妖」所得",
+      desc: "每 4 回合，展开剑域，本次攻击伤害 ×2。",
+      flavor: "海眼深处有一线星光，落在剑上便成了整条银河。",
+      effect: { kind: "strike", every: 4, mult: 2.0 }
+    },
+    {
+      id: "taqing_heart", name: "太清问心咒", glyph: "心", kind: "神通",
+      source: { type: "adventure", chapter: "tianmen" }, sourceLabel: "了结「天门问心」所得",
+      desc: "每 4 回合，宁神回气，回复气血上限的 20%。",
+      flavor: "此咒不伤人，只教人在最乱的时候，听见自己那一声呼吸。",
+      effect: { kind: "heal", every: 4, pct: 0.20 }
+    }
+  ];
+  var ART_BY_ID = {};
+  ARTS.forEach(function (art) { ART_BY_ID[art.id] = art; });
+  var ART_BY_CHAPTER = {
+    qinglan: "spring_heal", heishui: "tortoise_guard", jianzhong: "thunder_finger",
+    yunmeng: "mirror_flower", guixu: "star_sword", tianmen: "taqing_heart"
+  };
+
+  /* ---------- 宝物 ---------- */
+  var TREASURE_SLOT_KEYS = ["weapon", "armor", "accessory"];
+  var TREASURE_SLOTS = { weapon: "本命法器", armor: "护身法宝", accessory: "灵韵饰物" };
+  var TREASURE_SLOT_LABELS = { weapon: "法器", armor: "护身", accessory: "饰物" };
+  var TREASURES = [
+    {
+      id: "bamboo_charm", name: "青竹护符", slot: "armor", rarity: "凡品", glyph: "竹",
+      desc: "气血上限 +5%；闪避 +1%；灵田每畦多收 1 株。", flavor: "竹隐小庐后山的老竹根雕成，贴身带着有松风的味道。",
+      bonus: { hpPct: 0.05, dodgeAdd: 0.01, gardenYieldAdd: 1 }, common: true
+    },
+    {
+      id: "spirit_seal", name: "聚灵小印", slot: "accessory", rarity: "凡品", glyph: "印",
+      desc: "灵气获取 +3%；会心 +1%。", flavor: "山下旧货郎换来的小印，印底刻着一个歪歪扭扭的「灵」字。",
+      bonus: { qiPct: 0.03, critAdd: 0.01 }, common: true
+    },
+    {
+      id: "redfox_tassel", name: "赤狐尾穗", slot: "accessory", rarity: "灵品", glyph: "穗",
+      desc: "会心 +3%；会心伤害 +10%。", flavor: "白婆婆从小狐尾尖上剪下的一撮红毛，编成了平安穗。",
+      bonus: { critAdd: 0.03, critDmgAdd: 0.10 }
+    },
+    {
+      id: "blackwater_scale", name: "玄水鳞甲", slot: "armor", rarity: "灵品", glyph: "鳞",
+      desc: "气血上限 +8%；护体 +2。", flavor: "玄水蟒额心最硬的一片鳞，洗净后泛着幽蓝的光。",
+      bonus: { hpPct: 0.08, defenseFlat: 2 }
+    },
+    {
+      id: "broken_sword", name: "残剑「听澜」", slot: "weapon", rarity: "灵品", glyph: "剑",
+      desc: "攻击 +10%；术法威力 +10%。", flavor: "断成两截的古剑，剑格上刻着小小的「听澜」二字。",
+      bonus: { atkPct: 0.10, spellPct: 0.10 }
+    },
+    {
+      id: "dream_butterfly", name: "梦蝶玉佩", slot: "accessory", rarity: "灵品", glyph: "蝶",
+      desc: "闪避 +4%；会心伤害 +10%。", flavor: "玉里封着一只振翅欲飞的蓝蝶，月光下会轻轻颤动。",
+      bonus: { dodgeAdd: 0.04, critDmgAdd: 0.10 }
+    },
+    {
+      id: "tide_pearl", name: "归墟潮珠", slot: "accessory", rarity: "灵品", glyph: "珠",
+      desc: "每回合回复 2% 气血；术法威力 +10%。", flavor: "一颗潮汐涨落时才会发亮的鲛珠，握久了掌心会变得温润。",
+      bonus: { regenPct: 0.02, spellPct: 0.10 }
+    },
+    {
+      id: "heart_lamp", name: "问心灯", slot: "armor", rarity: "灵品", glyph: "灯",
+      desc: "气血上限 +10%；修为获取 +5%。", flavor: "铜灯里没有灯油，却一直亮着一豆小小的青焰。",
+      bonus: { hpPct: 0.10, cultPct: 0.05 }
+    },
+    {
+      id: "outer_jade_token", name: "外门青玉令", slot: "accessory", rarity: "宗品", glyph: "玉",
+      desc: "灵气获取 +5%；会心 +1%。", flavor: "青岚宗外门弟子的青玉腰牌，背面刻着「青岚」二字。",
+      bonus: { qiPct: 0.05, critAdd: 0.01 }
+    },
+    {
+      id: "inner_iron_token", name: "内门玄铁令", slot: "weapon", rarity: "宗品", glyph: "令",
+      desc: "攻击 +6%；护体 +2。", flavor: "玄铁所铸的内门令牌，压手得很，也可临时充作短兵。",
+      bonus: { atkPct: 0.06, defenseFlat: 2 }
+    },
+    {
+      id: "cloud_robe", name: "真传云纹袍", slot: "armor", rarity: "宗品", glyph: "袍",
+      desc: "气血上限 +8%；闪避 +3%。", flavor: "真传弟子的云纹法袍，衣角绣着几朵随风流动的云。",
+      bonus: { hpPct: 0.08, dodgeAdd: 0.03 }
+    },
+    {
+      id: "star_sword_case", name: "首席剑匣", slot: "weapon", rarity: "宗品", glyph: "匣",
+      desc: "攻击 +12%；会心 +2%。", flavor: "沉木剑匣里躺着一柄未开锋的木剑，剑匣却比真剑更有分量。",
+      bonus: { atkPct: 0.12, critAdd: 0.02 }
+    },
+    {
+      id: "elder_gourd", name: "长老紫金葫芦", slot: "accessory", rarity: "宗品", glyph: "葫",
+      desc: "术法威力 +25%；每回合回复 2% 气血。", flavor: "青岚真人所赠，葫芦里装的不是酒，是一缕化不开的紫气。",
+      bonus: { spellPct: 0.25, regenPct: 0.02 }
+    }
+  ];
+  var TREASURE_BY_ID = {};
+  TREASURES.forEach(function (treasure) { TREASURE_BY_ID[treasure.id] = treasure; });
+  var TREASURE_BY_CHAPTER = {
+    qinglan: "redfox_tassel", heishui: "blackwater_scale", jianzhong: "broken_sword",
+    yunmeng: "dream_butterfly", guixu: "tide_pearl", tianmen: "heart_lamp"
+  };
+  var TREASURE_BY_SECT = {
+    waimen: "outer_jade_token", neimen: "inner_iron_token", zhenzhuan: "cloud_robe",
+    shouxi: "star_sword_case", zhanglao: "elder_gourd"
+  };
+  var COMMON_TREASURE_IDS = ["bamboo_charm", "spirit_seal"];
 
   // 宗门大比：五个层级的擂台，各三位对手；首夺魁可得属性点。
   var SECT_TIERS = [
@@ -615,11 +804,17 @@
       traits: { chosen: false, id: null, offered: rollTraitOffers(now) },
       adventure: {
         progress: { qinglan: 0, heishui: 0, jianzhong: 0, yunmeng: 0, guixu: 0, tianmen: 0 },
-        attempts: 0, wins: 0, clears: 0
+        attempts: 0, wins: 0, clears: 0, explorations: 0, flees: 0
       },
       sect: {
         progress: { waimen: 0, neimen: 0, zhenzhuan: 0, shouxi: 0, zhanglao: 0 },
         attempts: 0, wins: 0, clears: 0
+      },
+      arts: { learned: [], equipped: [] },
+      treasures: {
+        owned: [],
+        equipped: { weapon: null, armor: null, accessory: null },
+        dropPity: 0
       },
       journal: [],
       flags: {},
@@ -729,6 +924,8 @@
     state.adventure.attempts = int(adventureRaw.attempts, 0, 0, MAX_NUMBER);
     state.adventure.wins = int(adventureRaw.wins, 0, 0, MAX_NUMBER);
     state.adventure.clears = int(adventureRaw.clears, 0, 0, ADVENTURES.length);
+    state.adventure.explorations = int(adventureRaw.explorations, 0, 0, MAX_NUMBER);
+    state.adventure.flees = int(adventureRaw.flees, 0, 0, MAX_NUMBER);
 
     var sectRaw = raw.sect && typeof raw.sect === "object" ? raw.sect : {};
     var sectProgress = sectRaw.progress && typeof sectRaw.progress === "object" ? sectRaw.progress : {};
@@ -738,6 +935,42 @@
     state.sect.attempts = int(sectRaw.attempts, 0, 0, MAX_NUMBER);
     state.sect.wins = int(sectRaw.wins, 0, 0, MAX_NUMBER);
     state.sect.clears = int(sectRaw.clears, 0, 0, SECT_TIERS.length);
+
+    var artsRaw = raw.arts && typeof raw.arts === "object" ? raw.arts : {};
+    var learnedArts = [];
+    if (Array.isArray(artsRaw.learned)) {
+      artsRaw.learned.forEach(function (id) {
+        if (typeof id === "string" && ART_BY_ID[id] && learnedArts.indexOf(id) < 0) learnedArts.push(id);
+      });
+    }
+    var equippedArts = [];
+    if (Array.isArray(artsRaw.equipped)) {
+      artsRaw.equipped.forEach(function (id) {
+        if (typeof id === "string" && ART_BY_ID[id] && learnedArts.indexOf(id) >= 0 &&
+            equippedArts.indexOf(id) < 0 && equippedArts.length < ART_SLOTS) equippedArts.push(id);
+      });
+    }
+    state.arts.learned = learnedArts;
+    state.arts.equipped = equippedArts;
+    // 旧档（或直接改境界的存档）自动补悟已满足条件的术法；新悟得的会自动填入空余术法栏。
+    syncLearnedArts(state, null, false);
+
+    var trRaw = raw.treasures && typeof raw.treasures === "object" ? raw.treasures : {};
+    var ownedTreasures = [];
+    if (Array.isArray(trRaw.owned)) {
+      trRaw.owned.forEach(function (id) {
+        if (typeof id === "string" && TREASURE_BY_ID[id] && ownedTreasures.indexOf(id) < 0) ownedTreasures.push(id);
+      });
+    }
+    state.treasures.owned = ownedTreasures;
+    var trEquippedRaw = trRaw.equipped && typeof trRaw.equipped === "object" ? trRaw.equipped : {};
+    TREASURE_SLOT_KEYS.forEach(function (slot) {
+      var id = trEquippedRaw[slot];
+      if (typeof id === "string" && TREASURE_BY_ID[id] && TREASURE_BY_ID[id].slot === slot && ownedTreasures.indexOf(id) >= 0) {
+        state.treasures.equipped[slot] = id;
+      }
+    });
+    state.treasures.dropPity = int(trRaw.dropPity, 0, 0, 1000);
 
     if (Array.isArray(raw.journal)) {
       state.journal = raw.journal.filter(function (entry) {
@@ -801,6 +1034,119 @@
     return TRAIT_BY_ID[state.traits.id] || null;
   }
 
+  // 四卷功法的附加特效：每若干重获得一项战斗/修行效果。
+  function getTechniqueBonuses(state) {
+    var up = state.upgrades || {};
+    return {
+      breathing: { every: 5, label: "会心", value: Math.floor((up.breathing || 0) / 5) * 0.01 },
+      array: { every: 4, label: "护体", value: Math.floor((up.array || 0) / 4) },
+      marrow: { every: 3, label: "攻击", value: Math.floor((up.marrow || 0) / 3) * 0.02 },
+      turtle: { every: 2, label: "闪避", value: Math.floor((up.turtle || 0) / 2) * 0.01 }
+    };
+  }
+
+  function getTreasureBonuses(state) {
+    var total = {
+      atkPct: 0, hpPct: 0, defenseFlat: 0, critAdd: 0, critDmgAdd: 0,
+      dodgeAdd: 0, qiPct: 0, cultPct: 0, gardenYieldAdd: 0, spellPct: 0, regenPct: 0
+    };
+    if (!state.treasures || !state.treasures.equipped || !Array.isArray(state.treasures.owned)) return total;
+    TREASURE_SLOT_KEYS.forEach(function (slot) {
+      var id = state.treasures.equipped[slot];
+      if (!id || state.treasures.owned.indexOf(id) < 0) return;
+      var item = TREASURE_BY_ID[id];
+      if (!item || item.slot !== slot || !item.bonus) return;
+      Object.keys(total).forEach(function (key) {
+        if (typeof item.bonus[key] === "number") total[key] += item.bonus[key];
+      });
+    });
+    return total;
+  }
+
+  function artUnlocked(state, art) {
+    if (!art || !art.source) return false;
+    if (art.source.type === "realm") return state.realm >= art.source.stage;
+    if (art.source.type === "adventure") {
+      var chapter = ADVENTURE_BY_ID[art.source.chapter];
+      return !!chapter && state.adventure.progress[chapter.id] >= chapter.encounters.length;
+    }
+    return false;
+  }
+
+  function syncLearnedArts(state, now, withJournal) {
+    if (!state.arts) state.arts = { learned: [], equipped: [] };
+    if (!Array.isArray(state.arts.learned)) state.arts.learned = [];
+    if (!Array.isArray(state.arts.equipped)) state.arts.equipped = [];
+    var newly = [];
+    ARTS.forEach(function (art) {
+      if (state.arts.learned.indexOf(art.id) < 0 && artUnlocked(state, art)) {
+        state.arts.learned.push(art.id);
+        newly.push(art);
+      }
+    });
+    newly.forEach(function (art) {
+      if (state.arts.equipped.length < ART_SLOTS && state.arts.equipped.indexOf(art.id) < 0) {
+        state.arts.equipped.push(art.id);
+      }
+      if (withJournal && now) {
+        addJournal(state, "art", "悟法 · " + art.name, art.desc + " " + art.flavor, now, "术法神通");
+      }
+    });
+    return newly;
+  }
+
+  function getEquippedArts(state) {
+    if (!state.arts || !Array.isArray(state.arts.equipped)) return [];
+    return state.arts.equipped.map(function (id) { return ART_BY_ID[id]; }).filter(function (art) {
+      return !!art && state.arts.learned.indexOf(art.id) >= 0;
+    });
+  }
+
+  function toggleArt(state, id) {
+    var art = ART_BY_ID[id];
+    if (!art) return { ok: false, reason: "unknown" };
+    if (!state.arts || state.arts.learned.indexOf(id) < 0) return { ok: false, reason: "locked" };
+    var index = state.arts.equipped.indexOf(id);
+    if (index >= 0) {
+      state.arts.equipped.splice(index, 1);
+      return { ok: true, id: id, name: art.name, equipped: false, equippedCount: state.arts.equipped.length };
+    }
+    if (state.arts.equipped.length >= ART_SLOTS) {
+      return { ok: false, reason: "full", name: art.name, max: ART_SLOTS };
+    }
+    state.arts.equipped.push(id);
+    return { ok: true, id: id, name: art.name, equipped: true, equippedCount: state.arts.equipped.length };
+  }
+
+  function grantTreasure(state, id) {
+    var item = TREASURE_BY_ID[id];
+    if (!item) return { ok: false, reason: "unknown" };
+    if (!state.treasures) state.treasures = { owned: [], equipped: { weapon: null, armor: null, accessory: null }, dropPity: 0 };
+    if (state.treasures.owned.indexOf(id) >= 0) {
+      return { ok: true, treasure: item, newly: false, equipped: state.treasures.equipped[item.slot] === id };
+    }
+    state.treasures.owned.push(id);
+    var equipped = false;
+    if (!state.treasures.equipped[item.slot]) {
+      state.treasures.equipped[item.slot] = id;
+      equipped = true;
+    }
+    return { ok: true, treasure: item, newly: true, equipped: equipped };
+  }
+
+  function toggleTreasure(state, id) {
+    var item = TREASURE_BY_ID[id];
+    if (!item) return { ok: false, reason: "unknown" };
+    if (!state.treasures || state.treasures.owned.indexOf(id) < 0) return { ok: false, reason: "locked" };
+    var current = state.treasures.equipped[item.slot];
+    if (current === id) {
+      state.treasures.equipped[item.slot] = null;
+      return { ok: true, id: id, name: item.name, equipped: false, slot: item.slot };
+    }
+    state.treasures.equipped[item.slot] = id;
+    return { ok: true, id: id, name: item.name, equipped: true, slot: item.slot, replaced: current || null };
+  }
+
   function getUpgradeCost(state, key) {
     var def = UPGRADES[key];
     if (!def) return Infinity;
@@ -814,7 +1160,8 @@
     var growSeconds = Math.max(45, Math.round(120 * Math.pow(0.92, level)));
     var trait = getTrait(state);
     var yieldBonus = trait && trait.bonus && trait.bonus.gardenYieldAdd ? trait.bonus.gardenYieldAdd : 0;
-    var yieldPerPlot = 2 + Math.floor(level / 3) + yieldBonus;
+    var treasureYield = getTreasureBonuses(state).gardenYieldAdd;
+    var yieldPerPlot = 2 + Math.floor(level / 3) + yieldBonus + treasureYield;
     var nextLevel = level + 1;
     var maxed = level >= GARDEN_MAX_LEVEL;
     return {
@@ -824,7 +1171,7 @@
       growMs: growSeconds * 1000,
       yieldPerPlot: yieldPerPlot,
       nextGrowSeconds: maxed ? growSeconds : Math.max(45, Math.round(120 * Math.pow(0.92, nextLevel))),
-      nextYieldPerPlot: maxed ? yieldPerPlot : 2 + Math.floor(nextLevel / 3) + yieldBonus,
+      nextYieldPerPlot: maxed ? yieldPerPlot : 2 + Math.floor(nextLevel / 3) + yieldBonus + treasureYield,
       upgradeCost: maxed ? Infinity : Math.ceil(4 * Math.pow(1.68, level)),
       maxed: maxed
     };
@@ -861,7 +1208,11 @@
     var qiPerSec = arrayBase * realmQiMult * qiPillMult;
     var insightBase = (0.07 + 0.02 * realm) * Math.pow(1.115, realm);
     var trait = getTrait(state);
-    var cultPct = trait && trait.bonus && trait.bonus.cultPct ? trait.bonus.cultPct : 0;
+    var traitCultPct = trait && trait.bonus && trait.bonus.cultPct ? trait.bonus.cultPct : 0;
+    var treasure = getTreasureBonuses(state);
+    var cultPct = traitCultPct + treasure.cultPct;
+    tapQi = tapQi * (1 + treasure.qiPct);
+    qiPerSec = qiPerSec * (1 + treasure.qiPct);
     var cultivationPerSec = (insightBase + qiPerSec * 0.055) * marrowMult * insightPillMult * (1 + cultPct);
     var tapCultivation = 0.42 * Math.sqrt(tapQi) * marrowMult * insightPillMult * (1 + cultPct);
     var turtle = up.turtle;
@@ -877,6 +1228,8 @@
       insightPillMult: insightPillMult,
       marrowMult: marrowMult,
       cultPct: cultPct,
+      traitCultPct: traitCultPct,
+      qiPct: treasure.qiPct,
       offlineCapSeconds: offlineCapSeconds,
       offlineEfficiency: offlineEfficiency
     };
@@ -1174,6 +1527,7 @@
     state.breakthroughs += 1;
     var attrPoints = attrPointsForBreakthrough(state.realm);
     grantAttrPoints(state, attrPoints);
+    var newArts = syncLearnedArts(state, now, true);
     var to = REALMS[state.realm];
     var final = state.realm === REALMS.length - 1;
     addJournal(state, "realm", "破境 · " + to.name, to.quote, now, final ? "大道初成" : "破境");
@@ -1185,6 +1539,7 @@
       pillUsed: status.pill || null,
       final: final,
       attrPoints: attrPoints,
+      newArts: newArts,
       nextThreshold: isFinite(getRequirement(state)) ? getRequirement(state) : null
     };
   }
@@ -1257,14 +1612,24 @@
       sense: state.attrs.sense + (bonus.sense || 0),
       agility: state.attrs.agility + (bonus.agility || 0)
     };
+    var technique = getTechniqueBonuses(state);
+    var treasure = getTreasureBonuses(state);
+    var atkPct = (bonus.atkPct || 0) + technique.marrow.value + treasure.atkPct;
+    var hpPct = (bonus.hpPct || 0) + treasure.hpPct;
     return {
       attrs: attrs,
-      maxHp: Math.round((90 + attrs.physique * 14 + state.realm * 22) * (1 + (bonus.hpPct || 0))),
-      attack: Math.round((12 + attrs.spirit * 3 + state.realm * 7) * (1 + (bonus.atkPct || 0))),
-      defense: Math.round(3 + attrs.physique * 0.8 + state.realm * 1.5),
-      critChance: clamp(0.05 + attrs.sense * 0.006 + (bonus.critAdd || 0), 0, 0.5),
-      critMult: 1.5 + (bonus.critDamageAdd || 0),
-      dodge: clamp(attrs.agility * 0.005 + (bonus.dodgeAdd || 0), 0, 0.35),
+      maxHp: Math.round((90 + attrs.physique * 14 + state.realm * 22) * (1 + hpPct)),
+      attack: Math.round((12 + attrs.spirit * 3 + state.realm * 7) * (1 + atkPct)),
+      defense: Math.round(3 + attrs.physique * 0.8 + state.realm * 1.5 + technique.array.value + treasure.defenseFlat),
+      critChance: clamp(0.05 + attrs.sense * 0.006 + (bonus.critAdd || 0) + technique.breathing.value + treasure.critAdd, 0, 0.5),
+      critMult: 1.5 + (bonus.critDamageAdd || 0) + treasure.critDmgAdd,
+      dodge: clamp(attrs.agility * 0.005 + (bonus.dodgeAdd || 0) + technique.turtle.value + treasure.dodgeAdd, 0, 0.35),
+      spellPct: treasure.spellPct,
+      regenPct: treasure.regenPct,
+      atkPct: atkPct,
+      hpPct: hpPct,
+      technique: technique,
+      treasure: treasure,
       traitId: trait ? trait.id : null
     };
   }
@@ -1332,7 +1697,7 @@
       lockedReason: lockedReason,
       completed: completed,
       canChallenge: !lockedReason && !completed,
-      currentEncounter: completed ? null : chapter.encounters[progress]
+      nextIsBoss: !completed && progress === total - 1
     };
   }
 
@@ -1370,25 +1735,16 @@
     };
   }
 
-  function getAdventureEncounter(state, chapterId) {
-    var status = getAdventureStatus(state, chapterId);
-    if (!status) return { ok: false, reason: "unknown" };
-    if (status.completed) return { ok: false, reason: "done", status: status };
-    if (status.lockedReason) {
-      return { ok: false, reason: status.lockedReason, unlockStage: status.chapter.unlockStage, status: status };
-    }
-    var encounter = status.currentEncounter;
-    return {
-      ok: true,
-      mode: "adventure",
-      chapter: status.chapter,
-      index: status.progress,
-      total: status.total,
-      encounter: encounter,
-      enemy: enemyView(encounter),
-      player: getCombatStats(state),
-      status: status
-    };
+  function getWildPool(chapter) {
+    var pool = [];
+    for (var i = 0; i < chapter.encounters.length - 1; i++) pool.push(chapter.encounters[i]);
+    var extras = ADVENTURE_WILDS[chapter.id] || [];
+    for (var j = 0; j < extras.length; j++) pool.push(extras[j]);
+    return pool;
+  }
+
+  function getAdventureBoss(chapter) {
+    return chapter.encounters[chapter.encounters.length - 1];
   }
 
   function getSectEncounter(state, tierId) {
@@ -1408,54 +1764,113 @@
       encounter: opponent,
       enemy: enemyView(opponent),
       player: getCombatStats(state),
+      arts: getEquippedArts(state),
       status: status
     };
   }
 
-  // 回合制斗法。随机数由传入 seed 决定，因此同一场战斗在属性不变时结果可复现。
-  function resolveBattle(player, enemy, seed) {
+  // 回合制斗法。随机数由传入 seed 决定；第四参数为已运转的术法（可省略）。
+  function resolveBattle(player, enemy, seed, arts) {
     var rng = makeRng(seed);
+    var equipped = Array.isArray(arts) ? arts.filter(function (art) { return art && art.effect; }) : [];
     var php = player.maxHp;
     var ehp = enemy.hp;
     var rounds = [];
     var round = 0;
     var maxRounds = 60;
+    var spellPct = player.spellPct || 0;
+    var regenPct = player.regenPct || 0;
+    var guardActive = false;
+    var guardReduction = 0;
+    var weakenTurns = 0;
+    var weakenReduction = 0;
+    function pushLine(actor, kind, damage, text) {
+      rounds.push({ round: round, actor: actor, kind: kind, damage: damage, text: text, playerHp: php, enemyHp: ehp });
+    }
     while (php > 0 && ehp > 0 && round < maxRounds) {
       round++;
+      var strikeArt = null;
+      var pierceArts = [];
+      for (var ai = 0; ai < equipped.length; ai++) {
+        var art = equipped[ai];
+        var effect = art.effect;
+        if (!effect || (round % effect.every) !== 0) continue;
+        if (effect.kind === "strike") {
+          if (!strikeArt || effect.mult > strikeArt.effect.mult) strikeArt = art;
+        } else if (effect.kind === "pierce") {
+          pierceArts.push(art);
+        } else if (effect.kind === "guard") {
+          guardActive = true;
+          guardReduction = Math.max(guardReduction, effect.reduction || 0);
+          pushLine("player", "art", 0, "你运转「" + art.name + "」，一层灵甲覆在身上。");
+        } else if (effect.kind === "weaken") {
+          weakenTurns = Math.max(weakenTurns, effect.turns || 1);
+          weakenReduction = Math.max(weakenReduction, effect.reduction || 0);
+          pushLine("player", "art", 0, "你运转「" + art.name + "」，幻相重重，对手的攻势为之一缓。");
+        } else if (effect.kind === "heal") {
+          var healAmount = Math.min(player.maxHp - php, Math.round(player.maxHp * (effect.pct || 0) * (1 + spellPct)));
+          if (healAmount > 0) {
+            php += healAmount;
+            pushLine("player", "heal", healAmount, "你运转「" + art.name + "」，回复 " + healAmount + " 点气血。");
+          }
+        }
+      }
       var pCrit = rng() < player.critChance;
       var pDodged = rng() < (enemy.dodge || 0);
       if (pDodged) {
-        rounds.push({
-          round: round, actor: "player", kind: "dodge", damage: 0,
-          text: "「" + enemy.name + "」侧身避开，你的这一击落空。",
-          playerHp: php, enemyHp: ehp
-        });
+        pushLine("player", "dodge", 0, strikeArt
+          ? "「" + enemy.name + "」侧身避开，「" + strikeArt.name + "」的剑光落空。"
+          : "「" + enemy.name + "」侧身避开，你的这一击落空。");
       } else {
         var baseDamage = Math.max(1, player.attack - enemy.defense);
-        var damage = pCrit ? Math.round(baseDamage * player.critMult) : baseDamage;
-        ehp = Math.max(0, ehp - damage);
-        rounds.push({
-          round: round, actor: "player", kind: pCrit ? "crit" : "hit", damage: damage,
-          text: (pCrit ? "会心一击！" : "") + "你出手，对「" + enemy.name + "」造成 " + damage + " 点伤害。",
-          playerHp: php, enemyHp: ehp
-        });
+        var damage;
+        if (strikeArt) {
+          var mult = 1 + ((strikeArt.effect.mult || 1) - 1) * (1 + spellPct);
+          damage = Math.max(1, Math.round(baseDamage * mult));
+          if (pCrit) damage = Math.max(1, Math.round(damage * player.critMult));
+          ehp = Math.max(0, ehp - damage);
+          pushLine("player", pCrit ? "crit" : "art", damage,
+            (pCrit ? "会心一击！" : "") + "你催动「" + strikeArt.name + "」，对「" + enemy.name + "」造成 " + damage + " 点伤害。");
+        } else {
+          damage = pCrit ? Math.round(baseDamage * player.critMult) : baseDamage;
+          ehp = Math.max(0, ehp - damage);
+          pushLine("player", pCrit ? "crit" : "hit", damage,
+            (pCrit ? "会心一击！" : "") + "你出手，对「" + enemy.name + "」造成 " + damage + " 点伤害。");
+        }
+      }
+      for (var pi = 0; pi < pierceArts.length && ehp > 0; pi++) {
+        var pierceArt = pierceArts[pi];
+        var pierceDamage = Math.max(1, Math.round(player.attack * (pierceArt.effect.mult || 0.5) * (1 + spellPct)));
+        ehp = Math.max(0, ehp - pierceDamage);
+        pushLine("player", "art", pierceDamage, "你并指引雷，「" + pierceArt.name + "」追加 " + pierceDamage + " 点真实伤害。");
       }
       if (ehp <= 0) break;
       var eDodged = rng() < player.dodge;
       if (eDodged) {
-        rounds.push({
-          round: round, actor: "enemy", kind: "dodge", damage: 0,
-          text: "你足下一点，避开了「" + enemy.name + "」的反击。",
-          playerHp: php, enemyHp: ehp
-        });
+        pushLine("enemy", "dodge", 0, "你足下一点，避开了「" + enemy.name + "」的反击。");
       } else {
         var enemyDamage = Math.max(1, enemy.attack - player.defense);
+        var reductions = "";
+        if (guardActive) {
+          enemyDamage = Math.max(1, Math.round(enemyDamage * (1 - guardReduction)));
+          guardActive = false;
+          reductions += "（玄龟灵甲卸去几分力道）";
+        }
+        if (weakenTurns > 0) {
+          enemyDamage = Math.max(1, Math.round(enemyDamage * (1 - weakenReduction)));
+          weakenTurns -= 1;
+          reductions += "（幻相扰敌，威势减弱）";
+        }
         php = Math.max(0, php - enemyDamage);
-        rounds.push({
-          round: round, actor: "enemy", kind: "hit", damage: enemyDamage,
-          text: "「" + enemy.name + "」反击，对你造成 " + enemyDamage + " 点伤害。",
-          playerHp: php, enemyHp: ehp
-        });
+        pushLine("enemy", "hit", enemyDamage, "「" + enemy.name + "」反击，对你造成 " + enemyDamage + " 点伤害。" + reductions);
+      }
+      if (php <= 0) break;
+      if (regenPct > 0) {
+        var regen = Math.min(player.maxHp - php, Math.max(1, Math.round(player.maxHp * regenPct)));
+        if (regen > 0) {
+          php += regen;
+          pushLine("player", "heal", regen, "灵蕴流转，你回复 " + regen + " 点气血。");
+        }
       }
     }
     var win = ehp <= 0 && php > 0;
@@ -1489,7 +1904,73 @@
     return applied;
   }
 
-  function challengeAdventure(state, chapterId, now) {
+  // 普通除祟胜利后的随机宝物掉落；连续 4 次未掉，第 5 次必得一件尚未拥有的凡品宝物。
+  function maybeDropCommonTreasure(state, seed) {
+    if (!state.treasures || !Array.isArray(state.treasures.owned)) return null;
+    var unowned = COMMON_TREASURE_IDS.filter(function (id) { return state.treasures.owned.indexOf(id) < 0; });
+    if (!unowned.length) {
+      state.treasures.dropPity = 0;
+      return null;
+    }
+    var rng = makeRng(seed);
+    var guaranteed = state.treasures.dropPity >= 4;
+    if (!guaranteed && rng() >= 0.22) {
+      state.treasures.dropPity += 1;
+      return null;
+    }
+    var granted = grantTreasure(state, unowned[Math.floor(rng() * unowned.length)]);
+    state.treasures.dropPity = 0;
+    return granted;
+  }
+
+  // 山外除祟「探寻」：前两胜对应的探寻随机遇到本卷野生妖物；第三胜必遇守关者。
+  function exploreAdventure(state, chapterId, now) {
+    now = nowMs(now);
+    sync(state, now);
+    var status = getAdventureStatus(state, chapterId);
+    if (!status) return { ok: false, reason: "unknown" };
+    if (status.completed) return { ok: false, reason: "done" };
+    if (status.lockedReason) {
+      return { ok: false, reason: status.lockedReason, unlockStage: status.chapter.unlockStage, requires: status.chapter.requires };
+    }
+    var chapter = status.chapter;
+    state.adventure.explorations += 1;
+    var isBoss = status.progress === status.total - 1;
+    var encounter;
+    if (isBoss) {
+      encounter = getAdventureBoss(chapter);
+    } else {
+      var pool = getWildPool(chapter);
+      var rollRng = makeRng(hashString("explore:" + chapter.id + ":" + state.adventure.explorations + ":" + now));
+      encounter = pool[Math.floor(rollRng() * pool.length)];
+    }
+    return {
+      ok: true,
+      mode: "adventure",
+      chapter: chapter,
+      chapterId: chapter.id,
+      chapterName: chapter.title,
+      progress: status.progress,
+      total: status.total,
+      boss: isBoss,
+      encounter: encounter,
+      enemy: enemyView(encounter),
+      player: getCombatStats(state),
+      arts: getEquippedArts(state),
+      explorations: state.adventure.explorations
+    };
+  }
+
+  function fleeAdventure(state, chapterId, now) {
+    now = nowMs(now);
+    var chapter = ADVENTURE_BY_ID[chapterId];
+    if (!chapter) return { ok: false, reason: "unknown" };
+    sync(state, now);
+    state.adventure.flees += 1;
+    return { ok: true, chapterId: chapter.id, chapterName: chapter.title, flees: state.adventure.flees };
+  }
+
+  function fightAdventureEncounter(state, chapterId, encounterName, now) {
     now = nowMs(now);
     sync(state, now);
     var status = getAdventureStatus(state, chapterId);
@@ -1500,9 +1981,16 @@
     }
     var chapter = status.chapter;
     var index = status.progress;
-    var encounter = chapter.encounters[index];
+    var isBoss = index === status.total - 1;
+    var allowed = isBoss ? [getAdventureBoss(chapter)] : getWildPool(chapter);
+    var encounter = null;
+    for (var i = 0; i < allowed.length; i++) {
+      if (allowed[i].name === encounterName) { encounter = allowed[i]; break; }
+    }
+    if (!encounter) return { ok: false, reason: "encounter" };
     var player = getCombatStats(state);
-    var combat = resolveBattle(player, encounter, hashString("adventure:" + chapter.id + ":" + index));
+    var arts = getEquippedArts(state);
+    var combat = resolveBattle(player, encounter, hashString("adventure:" + chapter.id + ":" + encounter.name), arts);
     state.adventure.attempts += 1;
     var result = Object.assign({
       ok: true,
@@ -1511,12 +1999,16 @@
       chapterId: chapter.id,
       chapterName: chapter.title,
       index: index,
-      total: chapter.encounters.length,
+      total: status.total,
       target: encounter,
       player: player,
       enemy: enemyView(encounter),
+      arts: arts,
+      boss: isBoss,
       chapterComplete: false,
       reward: null,
+      newArts: [],
+      newTreasures: [],
       endingText: encounter.victory,
       progress: state.adventure.progress[chapter.id]
     }, combat);
@@ -1524,18 +2016,36 @@
       state.adventure.wins += 1;
       state.adventure.progress[chapter.id] = index + 1;
       result.progress = index + 1;
-      if (index === chapter.encounters.length - 1) {
+      if (isBoss) {
         state.adventure.clears += 1;
         result.chapterComplete = true;
         result.reward = applyBattleReward(state, chapter.reward);
         result.endingText = chapter.outro;
+        result.newArts = syncLearnedArts(state, now, true);
+        var treasureId = TREASURE_BY_CHAPTER[chapter.id];
+        if (treasureId) {
+          var granted = grantTreasure(state, treasureId);
+          if (granted.newly) result.newTreasures.push(granted.treasure);
+        }
         addJournal(state, "adventure", "了结 · " + chapter.title, chapter.outro, now, "山外除祟");
+      } else {
+        var dropped = maybeDropCommonTreasure(state, hashString("drop:" + chapter.id + ":" + encounter.name + ":" + state.adventure.attempts));
+        if (dropped && dropped.newly) result.newTreasures.push(dropped.treasure);
       }
     }
     result.lost = !combat.win;
     result.playerHp = combat.playerHp;
     result.enemyHp = combat.enemyHp;
     return result;
+  }
+
+  // 自动化/测试用便捷入口：探寻一次并立刻迎战，不处理逃跑。
+  function challengeAdventure(state, chapterId, now) {
+    var explored = exploreAdventure(state, chapterId, now);
+    if (!explored.ok) return explored;
+    var fought = fightAdventureEncounter(state, chapterId, explored.encounter.name, now);
+    if (fought.ok) fought.explored = { boss: explored.boss, enemyName: explored.encounter.name, progressBefore: explored.progress };
+    return fought;
   }
 
   function challengeSect(state, tierId, now) {
@@ -1551,7 +2061,8 @@
     var index = status.progress;
     var opponent = tier.opponents[index];
     var player = getCombatStats(state);
-    var combat = resolveBattle(player, opponent, hashString("sect:" + tier.id + ":" + index));
+    var arts = getEquippedArts(state);
+    var combat = resolveBattle(player, opponent, hashString("sect:" + tier.id + ":" + index), arts);
     state.sect.attempts += 1;
     var result = Object.assign({
       ok: true,
@@ -1564,8 +2075,10 @@
       target: opponent,
       player: player,
       enemy: enemyView(opponent),
+      arts: arts,
       tierComplete: false,
       reward: null,
+      newTreasures: [],
       endingText: opponent.victory,
       progress: state.sect.progress[tier.id]
     }, combat);
@@ -1579,6 +2092,11 @@
         result.reward = applyBattleReward(state, tier.reward);
         result.endingText = tier.outro;
         result.newTitle = tier.title;
+        var treasureId = TREASURE_BY_SECT[tier.id];
+        if (treasureId) {
+          var granted = grantTreasure(state, treasureId);
+          if (granted.newly) result.newTreasures.push(granted.treasure);
+        }
         addJournal(state, "sect", "夺魁 · " + tier.title, tier.outro, now, "宗门大比");
       }
     }
@@ -1605,7 +2123,12 @@
       sectClears: state.sect.clears,
       adventureWins: state.adventure.wins,
       sectWins: state.sect.wins,
-      attrFree: state.attrs.free
+      attrFree: state.attrs.free,
+      explorations: state.adventure.explorations,
+      flees: state.adventure.flees,
+      artsLearned: state.arts.learned.length,
+      treasuresOwned: state.treasures.owned.length,
+      equippedArts: state.arts.equipped.length
     };
   }
 
@@ -1619,6 +2142,8 @@
     getRequirement: getRequirement,
     getUpgradeCost: getUpgradeCost,
     getUpgradeInfo: getUpgradeInfo,
+    getTechniqueBonuses: getTechniqueBonuses,
+    getTreasureBonuses: getTreasureBonuses,
     getGardenStats: getGardenStats,
     getPillCost: getPillCost,
     getEffects: getEffects,
@@ -1636,9 +2161,17 @@
     attrPointsByRealm: attrPointsByRealm,
     getAdventureStatus: getAdventureStatus,
     getSectStatus: getSectStatus,
-    getAdventureEncounter: getAdventureEncounter,
+    getWildPool: getWildPool,
+    exploreAdventure: exploreAdventure,
+    fightAdventureEncounter: fightAdventureEncounter,
+    fleeAdventure: fleeAdventure,
     getSectEncounter: getSectEncounter,
     resolveBattle: resolveBattle,
+    syncLearnedArts: syncLearnedArts,
+    getEquippedArts: getEquippedArts,
+    toggleArt: toggleArt,
+    grantTreasure: grantTreasure,
+    toggleTreasure: toggleTreasure,
     challengeAdventure: challengeAdventure,
     challengeSect: challengeSect,
     sync: sync,
@@ -1676,8 +2209,21 @@
     INITIAL_ATTR_POINTS: INITIAL_ATTR_POINTS,
     ADVENTURES: ADVENTURES,
     ADVENTURE_BY_ID: ADVENTURE_BY_ID,
+    ADVENTURE_WILDS: ADVENTURE_WILDS,
     SECT_TIERS: SECT_TIERS,
     SECT_BY_ID: SECT_BY_ID,
+    ARTS: ARTS,
+    ART_BY_ID: ART_BY_ID,
+    ART_SLOTS: ART_SLOTS,
+    ART_BY_CHAPTER: ART_BY_CHAPTER,
+    TREASURES: TREASURES,
+    TREASURE_BY_ID: TREASURE_BY_ID,
+    TREASURE_SLOT_KEYS: TREASURE_SLOT_KEYS,
+    TREASURE_SLOTS: TREASURE_SLOTS,
+    TREASURE_SLOT_LABELS: TREASURE_SLOT_LABELS,
+    TREASURE_BY_CHAPTER: TREASURE_BY_CHAPTER,
+    TREASURE_BY_SECT: TREASURE_BY_SECT,
+    COMMON_TREASURE_IDS: COMMON_TREASURE_IDS,
     PLOT_COUNT: PLOT_COUNT,
     GARDEN_MAX_LEVEL: GARDEN_MAX_LEVEL,
     OFFLINE_MIN_SECONDS: OFFLINE_MIN_SECONDS,

@@ -273,6 +273,7 @@ test("破境：修为盈满后亲自叩问天门，炼气二层开启洗髓经",
   assert.match(await page.locator(".ceremony-quote").textContent(), /经脉渐通/);
   assert.match(await page.locator(".ceremony-meta").textContent(), /第 2 境/);
   assert.match(await page.locator(".ceremony-reward").textContent(), /属性点 \+2/);
+  assert.match(await page.locator(".ceremony-art").textContent(), /术法 · 「引气剑诀」/);
   await screenshot(page, "03-breakthrough-ceremony.png");
   assert.equal(await page.locator(".topbar").getAttribute("aria-hidden"), "true", "弹层打开时背景应被无障碍树隐藏");
   await page.locator(".breakthrough-modal .primary-btn").click();
@@ -289,6 +290,8 @@ test("破境：修为盈满后亲自叩问天门，炼气二层开启洗髓经",
   assert.equal(state.attrs.free, 7, "初始 5 点 + 首次破境 2 点");
   assert.equal(state.attrEarned, 7);
   assert.equal(state.journal[0].title, "破境 · 炼气二层");
+  assert.deepEqual(state.arts.learned, ["qi_blade"], "首次破入炼气二层应自悟引气剑诀");
+  assert.deepEqual(state.arts.equipped, ["qi_blade"], "新悟得的术法应自动填入术法栏");
 
   await nav(page, "scrolls");
   const wash = page.locator("[data-upgrade-card='marrow']");
@@ -615,7 +618,7 @@ test("角色面板：四维属性、实时加点、未分配点角标与青囊�
   await closeWithCleanErrors(ctx);
 });
 
-test("山外除祟：三战剧情、回合实录、首通属性点与章节解锁", async () => {
+test("山外除祟：随机遇怪、攻击选择、三战剧情与首通奖励", async () => {
   const ctx = await openPage();
   const { page } = ctx;
   await seed(page, makeSave((s) => {
@@ -628,26 +631,56 @@ test("山外除祟：三战剧情、回合实录、首通属性点与章节解�
   await nav(page, "adventure");
   const firstCard = page.locator("[data-chapter-card='qinglan']");
   assert.equal(await firstCard.evaluate((el) => el.classList.contains("is-current")), true);
-  assert.match(await firstCard.locator(".chapter-btn").textContent(), /入山探祟/);
+  assert.match(await firstCard.locator(".chapter-btn").textContent(), /入山探寻/);
+  assert.deepEqual(await firstCard.locator(".route-name").allTextContents(), ["随机遇怪", "随机遇怪", "白面狐妖"]);
   const nextLocked = page.locator("[data-chapter-card='heishui'] .chapter-btn");
   assert.equal(await nextLocked.isDisabled(), true);
   assert.match(await nextLocked.textContent(), /炼气五层开启/);
   assert.equal(await page.locator("[data-chapter-card]").count(), 6);
 
-  const enemyNames = ["赤尾小狐", "守谷山魈", "白面狐妖"];
+  const chapter = engine.ADVENTURES[0];
+  const wildPool = chapter.encounters.slice(0, 2).concat(engine.ADVENTURE_WILDS.qinglan);
+  const wildNames = wildPool.map((e) => e.name);
+  const hpByName = {};
+  wildPool.concat(chapter.encounters[2]).forEach((e) => { hpByName[e.name] = e.hp; });
+  const seen = new Set();
   for (let i = 0; i < 3; i++) {
     await page.locator("[data-chapter-card='qinglan'] .chapter-btn").click();
     await page.waitForSelector(".battle-modal");
-    assert.equal(await page.locator("#battleIntroTitle").textContent(), enemyNames[i]);
+    const enemyName = await page.locator("#battleIntroTitle").textContent();
+    if (i < 2) {
+      assert.ok(wildNames.includes(enemyName), "前两次应随机遇到本卷野生妖物，实际 " + enemyName);
+      seen.add(enemyName);
+      assert.match(await page.locator(".battle-modal .modal-kicker").textContent(), /偶遇/);
+    } else {
+      assert.equal(enemyName, "白面狐妖", "第三胜必遇守关者");
+      assert.match(await page.locator(".battle-modal .modal-kicker").textContent(), /守关者/);
+    }
     assert.match(await page.locator(".battle-modal .modal-kicker").textContent(), new RegExp("第 " + (i + 1) + " / 3 战"));
     assert.equal(await page.locator(".duel-side").count(), 2);
     assert.match(await page.locator(".battle-story").textContent(), /。/, "战前应有剧情文字");
+    assert.equal(await page.locator(".duel-arts").textContent().then((t) => /引气剑诀/.test(t)), true, "战前应显示已运转的术法");
+    const attackBtn = page.locator("[data-action='fight-adventure']");
+    const fleeBtn = page.locator("[data-action='flee-adventure']");
+    assert.equal(await attackBtn.textContent(), "攻击");
+    assert.equal(await fleeBtn.textContent(), "逃跑");
+    assert.equal(await attackBtn.isVisible(), true);
+    assert.equal(await fleeBtn.isVisible(), true);
+    assert.equal(await attackBtn.isEnabled(), true);
+    assert.equal(await fleeBtn.isEnabled(), true);
     if (i === 1) await screenshot(page, "battle-intro.png");
-    await page.locator("[data-action='start-adventure']").click();
+    await attackBtn.click();
     await page.waitForSelector(".battle-result-modal");
-    assert.match(await page.locator("#battleResultTitle").textContent(), i < 2 ? new RegExp("^胜 · ") : /^了结 · 青岚狐影$/);
+    const resultTitle = await page.locator("#battleResultTitle").textContent();
+    if (i < 2) assert.equal(resultTitle, "胜 · " + enemyName);
+    else assert.equal(resultTitle, "了结 · 青岚狐影");
     assert.ok(await page.locator("#battleLog .log-line").count() > 0, "应有斗法实录");
-    assert.equal(await page.locator(".duel-result-row.is-enemy strong").textContent(), "0 / " + [64, 92, 116][i]);
+    assert.equal(await page.locator(".duel-result-row.is-enemy strong").textContent(), "0 / " + hpByName[enemyName]);
+    if (i === 2) {
+      const logText = await page.locator("#battleLog").textContent();
+      assert.match(logText, /引气剑诀/, "术法应在斗法中自动运转并留下实录");
+      assert.ok(await page.locator("#battleLog .log-line.is-art").count() > 0);
+    }
     if (i === 0) await screenshot(page, "battle-result.png");
     if (i === 2) {
       const ending = await page.locator(".battle-ending").textContent();
@@ -656,31 +689,53 @@ test("山外除祟：三战剧情、回合实录、首通属性点与章节解�
       assert.match(rewards, /属性点 \+1/);
       assert.match(rewards, /灵气 \+120/);
       assert.match(rewards, /青元草 \+3/);
+      assert.match(rewards, /术法 · 青木回春诀/);
+      assert.match(rewards, /宝物 · 赤狐尾穗/);
       await screenshot(page, "adventure-clear.png");
     } else {
-      assert.equal(await page.locator(".battle-reward-line").count(), 0, "前两战不发首通奖励");
+      const rewardLine = page.locator(".battle-reward-line");
+      if (await rewardLine.count()) {
+        const rewardText = await rewardLine.textContent();
+        assert.ok(!/属性点|灵气 \+|青元草/.test(rewardText), "未通关前只可能偶得宝物，不发首通奖励");
+        assert.match(rewardText, /宝物 · /);
+      }
     }
     await page.locator(".battle-result-modal .primary-btn").click();
     await page.waitForFunction(() => !document.querySelector("#modalRoot").children.length);
     await settle(page, 180);
     const mid = await saved(page);
     assert.equal(mid.adventure.progress.qinglan, i + 1);
+    assert.equal(mid.adventure.explorations, i + 1);
+    assert.equal(mid.adventure.attempts, i + 1);
+    assert.equal(mid.adventure.flees, 0);
   }
   const state = await saved(page);
   assert.equal(state.adventure.progress.qinglan, 3);
   assert.equal(state.adventure.clears, 1);
   assert.equal(state.adventure.wins, 3);
+  assert.equal(state.adventure.attempts, 3);
+  assert.equal(state.adventure.explorations, 3);
+  assert.equal(state.adventure.flees, 0);
   assert.equal(state.attrs.free, 1, "首通 +1 属性点");
   assert.equal(state.attrEarned, 8);
   assert.equal(state.qi >= 120, true);
   assert.equal(state.herbs, 3);
   assert.equal(state.journal[0].title, "了结 · 青岚狐影");
+  assert.deepEqual(state.arts.learned, ["qi_blade", "spring_heal"]);
+  assert.deepEqual(state.arts.equipped, ["qi_blade", "spring_heal"]);
+  assert.ok(state.treasures.owned.includes("redfox_tassel"));
+  if (state.treasures.owned.includes("spirit_seal")) {
+    assert.equal(state.treasures.equipped.accessory, "spirit_seal", "普通掉落先占了饰物栏时，首通宝物不会自动替换");
+  } else {
+    assert.equal(state.treasures.equipped.accessory, "redfox_tassel", "饰物栏为空时首通宝物应自动装备");
+  }
   assert.equal(await firstCard.evaluate((el) => el.classList.contains("is-complete")), true);
   assert.equal(await firstCard.locator(".chapter-btn").isDisabled(), true);
   assert.match(await firstCard.locator(".chapter-btn").textContent(), /已了结/);
   assert.equal(await page.locator("#advBadge").isVisible(), true);
   assert.equal(await page.locator("#advBadge").textContent(), "1");
   assert.match(await page.locator('[data-action="adventure-mode"][data-mode="adventure"] .subnav-count').textContent(), /1\/6/);
+  assert.deepEqual(await page.locator("[data-chapter-card='qinglan'] .route-name").allTextContents(), ["随机遇怪", "随机遇怪", "白面狐妖"]);
   await closeWithCleanErrors(ctx);
 });
 
@@ -696,11 +751,11 @@ test("山外除祟：战败只显示退走提示，不扣资源、不推进进�
     s.adventure.progress.qinglan = 2;
   }));
   await nav(page, "adventure");
-  assert.match(await page.locator("[data-chapter-card='qinglan'] .chapter-btn").textContent(), /再战一场/);
+  assert.match(await page.locator("[data-chapter-card='qinglan'] .chapter-btn").textContent(), /继续探寻/);
   await page.locator("[data-chapter-card='qinglan'] .chapter-btn").click();
   await page.waitForSelector(".battle-modal");
   assert.equal(await page.locator("#battleIntroTitle").textContent(), "白面狐妖");
-  await page.locator("[data-action='start-adventure']").click();
+  await page.locator("[data-action='fight-adventure']").click();
   await page.waitForSelector(".battle-result-modal");
   assert.equal(await page.locator("#battleResultTitle").textContent(), "且退一步");
   assert.match(await page.locator(".battle-ending").textContent(), /属性不变时，此战结局不会改变/);
@@ -714,6 +769,8 @@ test("山外除祟：战败只显示退走提示，不扣资源、不推进进�
   assert.equal(state.adventure.clears, 0);
   assert.equal(state.adventure.wins, 0);
   assert.equal(state.adventure.attempts, 1);
+  assert.equal(state.adventure.explorations, 1);
+  assert.equal(state.adventure.flees, 0);
   assert.equal(state.attrs.free, 5, "战败不扣属性点");
   assert.equal(state.qi >= 50, true, "战败不扣灵气");
   assert.equal(state.herbs, 4, "战败不扣灵草");
@@ -838,9 +895,13 @@ test("高境界与多视口：五页与宗门模式无横向溢出，截图留�
       s.attrs = { free: 5, physique: 7, spirit: 6, sense: 7, agility: 3 };
       s.attrEarned = e.Game.attrPointsByRealm(12);
       s.adventure.progress = { qinglan: 3, heishui: 3, jianzhong: 2, yunmeng: 0, guixu: 0, tianmen: 0 };
-      s.adventure.attempts = 8; s.adventure.wins = 8; s.adventure.clears = 2;
+      s.adventure.attempts = 8; s.adventure.wins = 8; s.adventure.clears = 2; s.adventure.explorations = 12; s.adventure.flees = 2;
       s.sect.progress = { waimen: 3, neimen: 1, zhenzhuan: 0, shouxi: 0, zhanglao: 0 };
       s.sect.attempts = 4; s.sect.wins = 4; s.sect.clears = 1;
+      s.arts.learned = ["qi_blade", "spring_heal", "tortoise_guard"];
+      s.arts.equipped = ["spring_heal", "tortoise_guard"];
+      s.treasures.owned = ["bamboo_charm", "spirit_seal", "redfox_tassel", "blackwater_scale", "outer_jade_token"];
+      s.treasures.equipped = { weapon: null, armor: "blackwater_scale", accessory: "redfox_tassel" };
       s.garden.level = 4; s.garden.harvests = 55;
       s.garden.plots = [
         { plantedAt: now - 120000, readyAt: now - 5000 },
@@ -909,7 +970,7 @@ test("高境界与多视口：五页与宗门模式无横向溢出，截图留�
           assert.equal(await page.locator("[data-chapter-card]").count(), 6);
           assert.equal(await page.locator("[data-chapter-card='qinglan']").evaluate((el) => el.classList.contains("is-complete")), true);
           assert.equal(await page.locator("[data-chapter-card='jianzhong']").evaluate((el) => el.classList.contains("is-current")), true);
-          assert.match(await page.locator("[data-chapter-card='jianzhong'] .chapter-btn").textContent(), /再战一场/);
+          assert.match(await page.locator("[data-chapter-card='jianzhong'] .chapter-btn").textContent(), /继续探寻/);
           const lockedNext = page.locator("[data-chapter-card='yunmeng']");
           assert.equal(await lockedNext.locator(".chapter-btn").isDisabled(), true);
           assert.match(await lockedNext.locator(".chapter-btn").textContent(), /先了结前章/);
@@ -952,4 +1013,240 @@ test("高境界与多视口：五页与宗门模式无横向溢出，截图留�
     }
     await closeWithCleanErrors(ctx);
   }
+});
+
+async function panelStats(page) {
+  return page.locator("[data-profile-stats] .panel-stat").evaluateAll((nodes) => {
+    const out = {};
+    for (const node of nodes) out[node.children[0].textContent] = node.children[1].textContent;
+    return out;
+  });
+}
+
+test("个人面板：顶栏入口、根骨加点、术法运转与宝物更换", async () => {
+  const ctx = await openPage();
+  const { page } = ctx;
+  await seed(page, makeSave((s) => {
+    s.realm = 1;
+    s.traits.id = "swordbone";
+    s.attrs = { free: 1, physique: 2, spirit: 3, sense: 1, agility: 1 };
+    s.attrEarned = 8;
+    s.qi = 200;
+    s.arts.learned = ["qi_blade", "spring_heal", "tortoise_guard"];
+    s.arts.equipped = ["qi_blade", "spring_heal"];
+    s.treasures.owned = ["bamboo_charm", "spirit_seal", "redfox_tassel"];
+    s.treasures.equipped = { weapon: null, armor: "bamboo_charm", accessory: "redfox_tassel" };
+    s.adventure.progress.qinglan = 3;
+    s.adventure.clears = 1; s.adventure.wins = 3; s.adventure.attempts = 3;
+    s.adventure.explorations = 5; s.adventure.flees = 2;
+  }));
+  await nav(page, "adventure");
+  assert.equal(await page.locator(".adventurer-card .panel-link").isVisible(), true);
+  await page.locator(".adventurer-card .panel-link").click();
+  await page.waitForSelector(".profile-modal");
+  assert.equal(await page.locator("#profileTitle").textContent(), "无名散修");
+  await page.locator(".profile-modal .modal-close").click();
+  await page.waitForFunction(() => !document.querySelector("#modalRoot").children.length);
+  await settle(page, 180);
+  assert.equal(await page.locator("#profileBtn").isVisible(), true);
+  await page.locator("#profileBtn").click();
+  await page.waitForSelector(".profile-modal");
+  await settle(page, 200);
+  assert.equal(await page.locator("#profileTitle").textContent(), "无名散修");
+  assert.match(await page.locator(".profile-sub").textContent(), /炼气二层/);
+  assert.match(await page.locator(".profile-sub").textContent(), /剑骨/);
+  assert.equal(await page.locator(".panel-tab").count(), 3);
+  assert.equal(await page.locator(".panel-tab[aria-selected='true']").getAttribute("data-tab"), "overview");
+  assert.equal(await page.locator(".panel-attr").count(), 4);
+  assert.equal(await page.locator("[data-profile-attr='spirit']").textContent(), "5", "灵性 3 点 + 剑骨 2 点");
+  assert.equal(await page.locator("[data-panel-free]").textContent(), "可分配 1 点");
+  let stats = await panelStats(page);
+  assert.equal(stats["气血上限"], "147", "体魄 2、炼气二层并计青竹护符 5% 气血");
+  assert.equal(stats["攻击"], "37");
+  assert.equal(stats["护体"], "6");
+  assert.equal(stats["会心"], "8.6%", "基础 5.6% + 赤狐尾穗 3%");
+  assert.equal(stats["会心伤害"], "×1.6");
+  assert.equal(stats["闪避"], "1.5%");
+  assert.equal(await page.locator(".tech-effect").count(), 4);
+  assert.match(await page.locator(".tech-effect-list").textContent(), /吐纳诀.*每 5 重 会心 \+1%/);
+  const recordText = await page.locator("[data-profile-records]").textContent();
+  assert.match(recordText, /山外了结1 \/ 6/);
+  assert.match(recordText, /遁走次数2/);
+  assert.match(recordText, /已学术法3 \/ 7/);
+  assert.match(recordText, /已得宝物3 \/ 13/);
+  assert.ok((await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 1, "个人面板不应横向溢出");
+  await screenshot(page, "profile-overview.png");
+
+  // 在面板内直接加点；弹层应刷新并保持打开。
+  await page.locator(".profile-modal [data-action='allocate-attr'][data-attr='spirit']").click();
+  await settle(page, 220);
+  assert.equal(await page.locator("[data-profile-attr='spirit']").textContent(), "6");
+  assert.equal(await page.locator("[data-panel-free]").textContent(), "暂无空闲点");
+  assert.equal(await page.locator(".profile-modal").isVisible(), true);
+  assert.equal(await page.locator(".profile-modal [data-action='allocate-attr']").first().isDisabled(), true);
+  let state = await saved(page);
+  assert.equal(state.attrs.spirit, 4);
+  assert.equal(state.attrs.free, 0);
+  stats = await panelStats(page);
+  assert.equal(stats["攻击"], "40", "灵性再加 1 点后攻击应即时更新");
+  await screenshot(page, "profile-attrs.png");
+
+  // 术法：已运转两门；第三门直接运转会被拒绝；收功一门后可替换。
+  await page.locator(".panel-tab[data-tab='arts']").click();
+  await settle(page, 200);
+  assert.equal(await page.locator("[data-profile-stats]").count(), 0);
+  assert.equal(await page.locator(".art-entry").count(), 7);
+  assert.equal(await page.locator(".art-entry.is-locked").count(), 4);
+  assert.equal(await page.locator("[data-art-entry='qi_blade'] .entry-btn").textContent(), "收功");
+  assert.equal(await page.locator("[data-art-entry='tortoise_guard'] .entry-btn").textContent(), "运转");
+  assert.equal(await page.locator("[data-art-entry='star_sword'] .entry-btn").isDisabled(), true);
+  assert.match(await page.locator(".equip-slots").textContent(), /引气剑诀.*青木回春诀/);
+  await page.locator("[data-art-entry='tortoise_guard'] .entry-btn").click();
+  await settle(page, 180);
+  assert.match(await page.locator("#toast").textContent(), /术法栏已满，先收功一门/);
+  state = await saved(page);
+  assert.deepEqual(state.arts.equipped, ["qi_blade", "spring_heal"]);
+  await page.locator("[data-art-entry='qi_blade'] .entry-btn").click();
+  await settle(page, 180);
+  state = await saved(page);
+  assert.deepEqual(state.arts.equipped, ["spring_heal"]);
+  assert.equal(await page.locator("[data-art-entry='qi_blade'] .entry-btn").textContent(), "运转");
+  await page.locator("[data-art-entry='tortoise_guard'] .entry-btn").click();
+  await settle(page, 180);
+  state = await saved(page);
+  assert.deepEqual(state.arts.equipped, ["spring_heal", "tortoise_guard"]);
+  assert.equal(await page.locator("[data-art-entry='tortoise_guard'] .entry-btn").textContent(), "收功");
+  assert.match(await page.locator(".equip-slots").textContent(), /青木回春诀.*玄龟护体诀/);
+  await screenshot(page, "profile-arts.png");
+
+  // 宝物：同类替换、卸下、再装备，面板应即时更新。
+  await page.locator(".panel-tab[data-tab='treasures']").click();
+  await settle(page, 200);
+  assert.equal(await page.locator(".treasure-entry").count(), 3);
+  assert.equal(await page.locator(".equip-slots.three .equip-slot").count(), 3);
+  assert.match(await page.locator(".equip-slots.three").textContent(), /虚位以待.*青竹护符.*赤狐尾穗/);
+  await page.locator("[data-action='toggle-treasure'][data-treasure='spirit_seal']").click();
+  await settle(page, 180);
+  state = await saved(page);
+  assert.equal(state.treasures.equipped.accessory, "spirit_seal", "聚灵小印替换了饰物栏的赤狐尾穗");
+  assert.equal(state.treasures.equipped.armor, "bamboo_charm");
+  assert.equal(await page.locator("[data-treasure-entry='spirit_seal'] .entry-btn").textContent(), "卸下");
+  assert.equal(await page.locator("[data-treasure-entry='redfox_tassel'] .entry-btn").textContent(), "装备");
+  await page.locator("[data-action='toggle-treasure'][data-treasure='bamboo_charm']").click();
+  await settle(page, 180);
+  state = await saved(page);
+  assert.equal(state.treasures.equipped.armor, null, "再次点击已装备的护身法宝应卸下");
+  assert.equal(await page.locator(".equip-slots.three .equip-slot.is-empty").count(), 2, "法器与护身两栏为空");
+  await page.locator("[data-action='toggle-treasure'][data-treasure='redfox_tassel']").click();
+  await settle(page, 180);
+  state = await saved(page);
+  assert.equal(state.treasures.equipped.accessory, "redfox_tassel");
+  assert.equal(state.treasures.equipped.weapon, null);
+  assert.match(await page.locator(".equip-slots.three").textContent(), /虚位以待.*虚位以待.*赤狐尾穗/);
+  await screenshot(page, "profile-treasures.png");
+
+  await page.locator(".panel-tab[data-tab='overview']").click();
+  await settle(page, 200);
+  stats = await panelStats(page);
+  assert.equal(stats["气血上限"], "140", "卸下青竹护符后失去 5% 气血");
+  assert.equal(stats["攻击"], "40");
+  assert.equal(stats["会心"], "8.6%", "赤狐尾穗仍提供 3% 会心");
+  await page.locator(".profile-modal .modal-close").click();
+  await page.waitForFunction(() => !document.querySelector("#modalRoot").children.length);
+  await settle(page, 180);
+  state = await saved(page);
+  assert.deepEqual(state.arts.equipped, ["spring_heal", "tortoise_guard"]);
+  assert.equal(state.treasures.equipped.accessory, "redfox_tassel");
+  assert.equal(state.treasures.equipped.armor, null);
+  await closeWithCleanErrors(ctx);
+});
+
+test("山外历练：随机偶遇后可以逃跑，不扣资源、不推进进度", async () => {
+  const ctx = await openPage();
+  const { page } = ctx;
+  await seed(page, makeSave((s) => {
+    s.realm = 1;
+    s.attrs = { free: 0, physique: 2, spirit: 3, sense: 1, agility: 1 };
+    s.attrEarned = 7;
+    s.traits.id = "swordbone";
+    s.qi = 100; s.herbs = 1;
+  }));
+  await nav(page, "adventure");
+  const firstCard = page.locator("[data-chapter-card='qinglan']");
+  assert.match(await firstCard.locator(".chapter-btn").textContent(), /入山探寻/);
+  await firstCard.locator(".chapter-btn").click();
+  await page.waitForSelector(".battle-modal");
+  const firstEnemy = await page.locator("#battleIntroTitle").textContent();
+  assert.ok(["赤尾小狐", "守谷山魈", "迷路月兔"].includes(firstEnemy), "应随机遇到本卷野生妖物");
+  assert.match(await page.locator(".battle-modal .modal-kicker").textContent(), /第 1 \/ 3 战 · 偶遇/);
+  assert.equal(await page.locator(".encounter-tip").isVisible(), true);
+  await screenshot(page, "adventure-encounter.png");
+  const qiBefore = (await saved(page)).qi;
+  await page.locator("[data-action='flee-adventure']").click();
+  await page.waitForFunction(() => !document.querySelector("#modalRoot").children.length);
+  await settle(page, 200);
+  assert.match(await page.locator("#toast").textContent(), /敛息退走，未动干戈/);
+  let state = await saved(page);
+  assert.equal(state.adventure.progress.qinglan, 0, "逃跑不推进进度");
+  assert.equal(state.adventure.wins, 0);
+  assert.equal(state.adventure.attempts, 0, "逃跑不算一场斗法");
+  assert.equal(state.adventure.explorations, 1);
+  assert.equal(state.adventure.flees, 1);
+  assert.ok(state.qi >= qiBefore, "逃跑不扣灵气");
+  assert.equal(state.herbs, 1, "逃跑不扣灵草");
+  assert.equal(await firstCard.locator(".chapter-btn").isEnabled(), true);
+  assert.equal(await firstCard.locator(".chapter-btn").textContent(), "入山探寻");
+
+  await firstCard.locator(".chapter-btn").click();
+  await page.waitForSelector(".battle-modal");
+  const secondEnemy = await page.locator("#battleIntroTitle").textContent();
+  assert.ok(["赤尾小狐", "守谷山魈", "迷路月兔"].includes(secondEnemy));
+  await page.locator("[data-action='fight-adventure']").click();
+  await page.waitForSelector(".battle-result-modal");
+  assert.equal(await page.locator("#battleResultTitle").textContent(), "胜 · " + secondEnemy);
+  await page.locator(".battle-result-modal .primary-btn").click();
+  await page.waitForFunction(() => !document.querySelector("#modalRoot").children.length);
+  await settle(page, 180);
+  state = await saved(page);
+  assert.equal(state.adventure.progress.qinglan, 1);
+  assert.equal(state.adventure.wins, 1);
+  assert.equal(state.adventure.attempts, 1);
+  assert.equal(state.adventure.explorations, 2);
+  assert.equal(state.adventure.flees, 1, "此前逃跑次数应保留");
+  await closeWithCleanErrors(ctx);
+});
+
+test("功法附加特效：四卷功法的战斗特效显示在功法与个人面板中", async () => {
+  const ctx = await openPage();
+  const { page } = ctx;
+  await seed(page, makeSave((s) => {
+    s.realm = 3;
+    s.attrs = { free: 0, physique: 2, spirit: 2, sense: 1, agility: 1 };
+    s.attrEarned = 11;
+    s.traits.id = "swordbone";
+    s.upgrades = { breathing: 10, array: 8, marrow: 6, turtle: 4 };
+  }));
+  await nav(page, "scrolls");
+  const extras = await page.locator("[data-upgrade-extra]").allTextContents();
+  assert.deepEqual(extras, [
+    "功法特效：每 5 重 会心 +1%（现 +2%）",
+    "功法特效：每 4 重 护体 +1（现 +2）",
+    "功法特效：每 3 重 攻击 +2%（现 +4%）",
+    "功法特效：每 2 重 闪避 +1%（现 +2%）"
+  ]);
+  await page.locator("#profileBtn").click();
+  await page.waitForSelector(".profile-modal");
+  await settle(page, 180);
+  const techText = await page.locator(".tech-effect-list").textContent();
+  assert.match(techText, /吐纳诀每 5 重 会心 \+1% · \+2%/);
+  assert.match(techText, /聚灵阵每 4 重 护体 \+1 · \+2/);
+  assert.match(techText, /洗髓经每 3 重 攻击 \+2% · \+4%/);
+  assert.match(techText, /龟息术每 2 重 闪避 \+1% · \+2%/);
+  const stats = await panelStats(page);
+  assert.equal(stats["会心"], "7.6%", "基础 5% + 神识 0.6% + 吐纳诀 2%");
+  assert.equal(stats["护体"], "11", "基础 3 + 体魄 1.6 + 炼气四层 4.5 + 聚灵阵 2 = 11.1 → 11");
+  assert.equal(stats["攻击"], "50", "基础 45 ×（剑骨 8% + 洗髓经 4%）= 50.4 → 50");
+  assert.equal(stats["闪避"], "2.5%", "身法 0.5% + 龟息术 2%");
+  assert.equal(stats["气血上限"], "184");
+  await closeWithCleanErrors(ctx);
 });
