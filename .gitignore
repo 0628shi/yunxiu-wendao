@@ -1,0 +1,30 @@
+# Gradle / Android 本地构建产物
+.gradle/
+.gradle-home/
+.tmp/
+.tmp-*/
+local.properties
+build/
+app/build/
+*.log
+*.iml
+.idea/
+
+# 本机测试环境目录（若复制到仓库内）
+.android/
+.android-sdk/
+.home/
+.appdata/
+.cache/
+.downloads/
+
+# Node / Playwright
+node_modules/
+test-results/
+playwright-report/
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+
+# 保留：dist/ 安装包、preview/ 截图、gradle/wrapper/、字体与 OFL 许可

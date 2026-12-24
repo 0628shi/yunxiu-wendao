@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 朱砂印章：远山、朱日与一笔松风 -->
+    <path
+        android:fillColor="#9F4A35"
+        android:pathData="M38,34 L70,34 Q74,34 74,38 L74,70 Q74,74 70,74 L38,74 Q34,74 34,70 L34,38 Q34,34 38,34 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#F8E9D1"
+        android:strokeWidth="1.1"
+        android:strokeAlpha="0.7"
+        android:pathData="M38.8,39.2 L69.2,39.2 Q69.2,39.2 69.2,39.2 L69.2,68.8 Q69.2,68.8 69.2,68.8 L38.8,68.8 Q38.8,68.8 38.8,68.8 Z" />
+    <path
+        android:fillColor="#F8E9D1"
+        android:pathData="M62.5,42.8 A3.4,3.4 0,1 0,62.51 42.8 Z" />
+    <path
+        android:fillColor="#F8E9D1"
+        android:pathData="M41.5,65.5 L50.2,52.8 Q51,51.7 51.8,52.8 L56.2,59.1 L60.1,54.3 Q60.9,53.3 61.7,54.3 L67.3,64.2 Q67.8,65.3 66.5,65.5 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#F8E9D1"
+        android:strokeWidth="1.25"
+        android:strokeLineCap="round"
+        android:pathData="M45,65.2 Q49,63.5 52.4,64.7 Q56,66 60.5,64.7" />
+</vector>

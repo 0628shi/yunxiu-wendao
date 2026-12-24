@@ -1,0 +1,15 @@
+{
+  "name": "yunxiu-wendao",
+  "version": "1.0.0",
+  "private": true,
+  "description": "云岫问道：一款节奏舒缓的传统修仙增量游戏（Android WebView）",
+  "scripts": {
+    "test": "node --test tests/engine.test.cjs tests/static.test.cjs",
+    "test:e2e": "node --test tests/e2e.test.cjs",
+    "test:all": "node --test tests/engine.test.cjs tests/static.test.cjs tests/e2e.test.cjs",
+    "simulate": "node tools/simulate.cjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.49.1"
+  }
+}

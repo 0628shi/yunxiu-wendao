@@ -1,0 +1,1415 @@
+/* 云岫问道 · 界面与交互（无第三方依赖） */
+(function () {
+  "use strict";
+
+  var E = window.YunxiuEngine;
+  if (!E) return;
+  var Game = E.Game;
+
+  var SAVE_KEY = "yunxiu-wendao-save-v1";
+  var APP_VERSION = "1.0.0";
+  var JOURNAL_VISIBLE = 20;
+  var app = {
+    state: null,
+    now: 0,
+    tab: "practice",
+    modalOpen: false,
+    modalKind: "",
+    lastFocus: null,
+    pendingOffline: null,
+    dirty: false,
+    lastSave: 0,
+    toastTimer: null,
+    resetTimer: null,
+    resetArmed: false,
+    sound: null
+  };
+
+  function $(selector, root) {
+    return (root || document).querySelector(selector);
+  }
+  function $all(selector, root) {
+    return Array.prototype.slice.call((root || document).querySelectorAll(selector));
+  }
+  function byId(id) { return document.getElementById(id); }
+  function setText(node, value) {
+    if (node && node.textContent !== value) node.textContent = value;
+  }
+  function setDisabled(node, disabled) {
+    if (node && node.disabled !== !!disabled) node.disabled = !!disabled;
+  }
+  function toggleClass(node, name, on) {
+    if (node) node.classList.toggle(name, !!on);
+  }
+  function escapeHtml(value) {
+    return String(value == null ? "" : value)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+  function reducedMotion() {
+    try {
+      return window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  /* ---------- 本机存储与 Android 桥 ---------- */
+  function bridge(method, arg) {
+    var b = window.YunxiuAndroid;
+    if (!b || typeof b[method] !== "function") return undefined;
+    try {
+      return arguments.length > 1 ? b[method](arg) : b[method]();
+    } catch (err) {
+      return undefined;
+    }
+  }
+  function readSave() {
+    var raw = bridge("loadGame");
+    if (typeof raw === "string" && raw.length > 1) return raw;
+    try { return window.localStorage.getItem(SAVE_KEY); } catch (err) { return null; }
+  }
+  function writeSave() {
+    if (!app.state) return;
+    var json = JSON.stringify(app.state);
+    bridge("saveGame", json);
+    try { window.localStorage.setItem(SAVE_KEY, json); } catch (err) { /* 只用 SharedPreferences 也可 */ }
+    app.lastSave = Date.now();
+    app.dirty = false;
+  }
+  function clearSave() {
+    bridge("clearGame");
+    try { window.localStorage.removeItem(SAVE_KEY); } catch (err) { /* ignore */ }
+  }
+  function markDirty() {
+    app.dirty = true;
+    if (Date.now() - app.lastSave > 4500) {
+      writeSave();
+    }
+  }
+  function vibrate(ms) {
+    if (!app.state || !app.state.settings.haptic) return;
+    var res = bridge("vibrate", ms);
+    if (res === undefined && navigator.vibrate) {
+      try { navigator.vibrate(ms); } catch (err) { /* ignore */ }
+    }
+  }
+
+  /* ---------- 数字与时间 ---------- */
+  function trimFixed(value, digits) {
+    var s = value.toFixed(digits);
+    if (s.indexOf(".") >= 0) s = s.replace(/0+$/, "").replace(/\.$/, "");
+    return s;
+  }
+  function compact(value) {
+    if (!isFinite(value)) return "∞";
+    var abs = Math.abs(value);
+    if (abs < 10000) return fmtAmount(value);
+    var units = [[1e20, "垓"], [1e16, "京"], [1e12, "兆"], [1e8, "亿"], [1e4, "万"]];
+    for (var i = 0; i < units.length; i++) {
+      if (abs >= units[i][0]) {
+        var scaled = value / units[i][0];
+        var digits = Math.abs(scaled) < 10 ? 2 : (Math.abs(scaled) < 100 ? 1 : 0);
+        return trimFixed(scaled, digits) + units[i][1];
+      }
+    }
+    return String(value);
+  }
+  function fmtAmount(value) {
+    if (typeof value !== "number" || !isFinite(value)) return "∞";
+    var abs = Math.abs(value);
+    if (abs >= 10000) return compact(value);
+    if (abs >= 1000) return Math.round(value).toLocaleString("zh-CN");
+    return trimFixed(value, 1);
+  }
+  function fmtInt(value) {
+    if (typeof value !== "number" || !isFinite(value)) return "∞";
+    if (Math.abs(value) >= 10000) return compact(value);
+    return Math.round(value).toLocaleString("zh-CN");
+  }
+  function fmtRate(value) {
+    if (!isFinite(value)) return "∞";
+    var abs = Math.abs(value);
+    if (abs >= 10000) return compact(value);
+    if (abs >= 1000) return trimFixed(value, 0);
+    if (abs >= 10) return trimFixed(value, 1);
+    if (abs >= 0.01) return trimFixed(value, 2);
+    if (abs === 0) return "0";
+    return trimFixed(value, 3);
+  }
+  function fmtDuration(seconds, short) {
+    seconds = Math.max(0, seconds);
+    var total = Math.round(seconds);
+    if (total < 60) return total + " 秒";
+    if (total < 3600) {
+      var m = Math.floor(total / 60);
+      var s = total % 60;
+      if (short) return m + " 分钟";
+      return m + " 分 " + s + " 秒";
+    }
+    if (total < 86400) {
+      var h = Math.floor(total / 3600);
+      var mm = Math.floor((total % 3600) / 60);
+      if (short || mm === 0) return h + " 小时" + (mm && !short ? " " + mm + " 分" : "");
+      return h + " 小时 " + mm + " 分";
+    }
+    var d = Math.floor(total / 86400);
+    var hh = Math.floor((total % 86400) / 3600);
+    return d + " 日" + (hh ? " " + hh + " 小时" : "");
+  }
+  function fmtClockMs(ms) {
+    var total = Math.max(0, Math.ceil(ms / 1000));
+    var m = Math.floor(total / 60);
+    var s = total % 60;
+    if (m >= 60) {
+      var h = Math.floor(m / 60);
+      m = m % 60;
+      return h + ":" + String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+    }
+    return m + ":" + String(s).padStart(2, "0");
+  }
+  function formatDurationShort(seconds) {
+    if (seconds < 60) return seconds + " 秒";
+    if (seconds < 3600) return Math.round(seconds / 60) + " 分钟";
+    return Math.round(seconds / 3600) + " 小时";
+  }
+  function formatStamp(at, state) {
+    var day = Math.floor(Math.max(0, at - state.createdAt) / 86400000) + 1;
+    var d = new Date(at);
+    var hh = String(d.getHours()).padStart(2, "0");
+    var mm = String(d.getMinutes()).padStart(2, "0");
+    return "第 " + day + " 日 · " + hh + ":" + mm;
+  }
+  function capHours(effects) {
+    return Math.round(effects.offlineCapSeconds / 3600);
+  }
+  function effPercent(effects) {
+    return Math.round(effects.offlineEfficiency * 100);
+  }
+
+  /* ---------- 清音（WebAudio 合成，不加载外部音频） ---------- */
+  var Sound = {
+    ctx: null,
+    lastTap: 0,
+    ensure: function () {
+      if (!app.state || !app.state.settings.sound) return null;
+      if (!this.ctx) {
+        var AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return null;
+        try { this.ctx = new AC(); } catch (err) { return null; }
+      }
+      if (this.ctx.state === "suspended") {
+        try { this.ctx.resume(); } catch (err) { /* ignore */ }
+      }
+      return this.ctx;
+    },
+    tone: function (freq, startOffset, duration, gainValue, type) {
+      var ctx = this.ensure();
+      if (!ctx) return;
+      try {
+        var t0 = ctx.currentTime + (startOffset || 0);
+        var osc = ctx.createOscillator();
+        var gain = ctx.createGain();
+        osc.type = type || "sine";
+        osc.frequency.setValueAtTime(freq, t0);
+        gain.gain.setValueAtTime(0.0001, t0);
+        gain.gain.exponentialRampToValueAtTime(gainValue || 0.03, t0 + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + (duration || 0.3));
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t0);
+        osc.stop(t0 + (duration || 0.3) + 0.03);
+      } catch (err) { /* 没有音频也不影响修行 */ }
+    },
+    tap: function () {
+      var now = Date.now();
+      if (now - this.lastTap < 65) return;
+      this.lastTap = now;
+      var notes = [523.25, 587.33, 659.25, 783.99];
+      var freq = notes[Math.floor(Math.random() * notes.length)];
+      this.tone(freq, 0, 0.22, 0.018, "sine");
+    },
+    buy: function () { this.tone(392, 0, 0.22, 0.026, "triangle"); this.tone(523.25, 0.085, 0.28, 0.021, "sine"); },
+    harvest: function () { this.tone(293.66, 0, 0.18, 0.024, "triangle"); this.tone(440, 0.06, 0.22, 0.018, "sine"); },
+    craft: function () { this.tone(440, 0, 0.35, 0.026, "sine"); this.tone(659.25, 0.11, 0.45, 0.022, "sine"); },
+    travelStart: function () { this.tone(329.63, 0, 0.4, 0.025, "sine"); this.tone(493.88, 0.14, 0.4, 0.018, "triangle"); },
+    travelBack: function () { this.tone(523.25, 0, 0.38, 0.024, "sine"); this.tone(659.25, 0.1, 0.4, 0.02, "sine"); this.tone(783.99, 0.2, 0.5, 0.016, "triangle"); },
+    breakthrough: function () {
+      var seq = [523.25, 659.25, 783.99, 1046.5];
+      for (var i = 0; i < seq.length; i++) {
+        this.tone(seq[i], i * 0.13, 0.78, 0.032 - i * 0.003, i > 1 ? "sine" : "triangle");
+        this.tone(seq[i] / 2, i * 0.13, 0.6, 0.012, "sine");
+      }
+    }
+  };
+
+  /* ---------- 轻提示与焦点 ---------- */
+  function toast(message) {
+    var node = byId("toast");
+    if (!node) return;
+    setText(node, message);
+    node.classList.add("is-visible");
+    if (app.toastTimer) window.clearTimeout(app.toastTimer);
+    app.toastTimer = window.setTimeout(function () { node.classList.remove("is-visible"); }, 2300);
+  }
+  function announce(message) {
+    var node = byId("srAnnouncer");
+    if (!node) return;
+    node.textContent = "";
+    window.setTimeout(function () { node.textContent = message; }, 30);
+  }
+  function modalFocusable() {
+    return $all("#modalRoot .modal-sheet button, #modalRoot .modal-sheet [href], #modalRoot .modal-sheet input, #modalRoot .modal-sheet [tabindex]:not([tabindex='-1'])")
+      .filter(function (el) { return !el.disabled && el.offsetParent !== null; });
+  }
+  function setBackgroundHidden(hidden) {
+    [".topbar", ".resource-strip", ".main-scroll", ".bottom-nav"].forEach(function (sel) {
+      var node = $(sel);
+      if (!node) return;
+      if (hidden) node.setAttribute("aria-hidden", "true");
+      else node.removeAttribute("aria-hidden");
+    });
+  }
+  function openModal(html, kind) {
+    if (!app.modalOpen) app.lastFocus = document.activeElement;
+    app.modalOpen = true;
+    app.modalKind = kind || "info";
+    var root = byId("modalRoot");
+    root.innerHTML = html;
+    setBackgroundHidden(true);
+    window.setTimeout(function () {
+      var target = $("#modalRoot [data-autofocus]") || modalFocusable()[0];
+      if (target) {
+        try { target.focus({ preventScroll: true }); } catch (err) { target.focus(); }
+      }
+    }, 40);
+  }
+  function closeModal() {
+    if (!app.modalOpen) return;
+    if (app.resetTimer) { window.clearTimeout(app.resetTimer); app.resetTimer = null; }
+    app.resetArmed = false;
+    byId("modalRoot").innerHTML = "";
+    app.modalOpen = false;
+    app.modalKind = "";
+    setBackgroundHidden(false);
+    var pending = app.pendingOffline;
+    app.pendingOffline = null;
+    if (pending) {
+      openOfflineModal(pending);
+      return;
+    }
+    if (app.lastFocus && document.documentElement.contains(app.lastFocus) && !app.lastFocus.disabled) {
+      try { app.lastFocus.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
+    }
+    app.lastFocus = null;
+    updateLive(Date.now());
+  }
+
+  function modalShell(kind, titleId, extraClass, body, opts) {
+    opts = opts || {};
+    var close = opts.noClose ? "" :
+      '<button class="modal-close" type="button" data-action="close-modal" aria-label="关闭">' +
+        '<svg class="icon" aria-hidden="true"><use href="#icon-close"></use></svg></button>';
+    return '<div class="modal-backdrop">' +
+      '<section class="modal-sheet ' + extraClass + '" role="dialog" aria-modal="true" aria-labelledby="' + titleId + '">' +
+        close + body +
+      '</section></div>';
+  }
+
+  /* ---------- 弹层内容 ---------- */
+  function openSettingsModal() {
+    var s = app.state;
+    var body =
+      '<p class="modal-kicker">竹隐小庐 · 手札</p>' +
+      '<h3 id="settingsTitle">庐中杂记</h3>' +
+      '<p class="modal-lede">把声音与震动调成你喜欢的样子。修行不急，此间常开。</p>' +
+      '<div class="setting-row">' +
+        '<div class="setting-copy"><strong>山间清音</strong><span>吐纳、采药与破境时的轻声回响</span></div>' +
+        '<button class="switch" type="button" role="switch" data-action="setting-sound" aria-label="山间清音" aria-checked="' + (s.settings.sound ? "true" : "false") + '"></button>' +
+      '</div>' +
+      '<div class="setting-row">' +
+        '<div class="setting-copy"><strong>轻触回响</strong><span>按动按钮与破境时的轻微震动</span></div>' +
+        '<button class="switch" type="button" role="switch" data-action="setting-haptic" aria-label="轻触回响" aria-checked="' + (s.settings.haptic ? "true" : "false") + '"></button>' +
+      '</div>' +
+      '<p class="about-note">此间不联网、无广告，所有进度只保存在这台设备上。退出山门后，聚灵阵仍会按「龟息术」自行运转；灵田里的青元草也会照常生长，等你回来采收。</p>' +
+      '<button class="reset-btn" type="button" data-action="reset-save">散功重修</button>' +
+      '<p class="version-line">云岫问道 · v' + APP_VERSION + ' · 传统修仙放置</p>';
+    openModal(modalShell("settings", "settingsTitle", "", body), "settings");
+  }
+  function syncSettingsControls() {
+    if (!app.state) return;
+    var s = app.state.settings;
+    var soundSwitch = $('[data-action="setting-sound"]');
+    if (soundSwitch) soundSwitch.setAttribute("aria-checked", s.sound ? "true" : "false");
+    var hapticSwitch = $('[data-action="setting-haptic"]');
+    if (hapticSwitch) hapticSwitch.setAttribute("aria-checked", s.haptic ? "true" : "false");
+    applyQuickSoundUI();
+  }
+  function applyQuickSoundUI() {
+    if (!app.state) return;
+    var btn = byId("quickSoundBtn");
+    var icon = byId("quickSoundIcon");
+    var on = !!app.state.settings.sound;
+    if (btn) {
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+      btn.setAttribute("aria-label", on ? "关闭清音" : "开启清音");
+    }
+    if (icon) icon.setAttribute("href", on ? "#icon-sound-on" : "#icon-sound-off");
+  }
+  function toggleSound() {
+    var s = app.state;
+    s.settings.sound = !s.settings.sound;
+    markDirty();
+    applyQuickSoundUI();
+    syncSettingsControls();
+    if (s.settings.sound) Sound.buy();
+    toast(s.settings.sound ? "清音已启" : "清音已静");
+    updateLive(Date.now());
+  }
+  function toggleSetting(which) {
+    var s = app.state;
+    if (which === "sound") {
+      s.settings.sound = !s.settings.sound;
+      if (s.settings.sound) Sound.buy();
+    } else {
+      s.settings.haptic = !s.settings.haptic;
+      if (s.settings.haptic) vibrate(12);
+    }
+    markDirty();
+    syncSettingsControls();
+  }
+  function disarmReset() {
+    app.resetArmed = false;
+    var btn = $('[data-action="reset-save"]');
+    if (btn) {
+      btn.classList.remove("is-armed");
+      btn.textContent = "散功重修";
+    }
+  }
+  function resetSaveFlow(button) {
+    if (!app.resetArmed) {
+      app.resetArmed = true;
+      button.classList.add("is-armed");
+      button.textContent = "再点一次，散去此世修为";
+      if (app.resetTimer) window.clearTimeout(app.resetTimer);
+      app.resetTimer = window.setTimeout(disarmReset, 5000);
+      return;
+    }
+    if (app.resetTimer) { window.clearTimeout(app.resetTimer); app.resetTimer = null; }
+    app.resetArmed = false;
+    clearSave();
+    app.pendingOffline = null;
+    closeModal();
+    var now = Date.now();
+    app.state = Game.createState(now);
+    app.now = now;
+    app.pendingOffline = null;
+    app.tab = "practice";
+    renderAll();
+    switchTab("practice", false);
+    writeSave();
+    toast("前尘已散，重新入山");
+    announce("已重修。当前境界炼气一层。");
+  }
+
+  function offlineNotes(summary) {
+    var h = Math.round(summary.capSeconds / 3600);
+    var notes = [
+      "此次按 " + Math.round(summary.efficiency * 100) + "% 结算；闭关上限 " + h + " 小时，可由「龟息术」延长并提高效率。",
+      "修为止于当前境界，不在闭关中自行破境；归来后再亲自叩问天门。"
+    ];
+    if (summary.readyPlots > 0) notes.push("灵田里已有 " + summary.readyPlots + " 畦青元草成熟，正等你采收。");
+    if (summary.travelReady) notes.push("云游的行囊已经归来，记得去「云游」页收取。");
+    return notes;
+  }
+  function openOfflineModal(summary) {
+    var away = fmtDuration(summary.appliedSeconds);
+    var lede;
+    if (summary.capped) {
+      lede = "你离山 " + fmtDuration(summary.awaySeconds) + "，闭关上限内的 " + away + " 已自行运转；超出上限的光阴，便当作山中听风。";
+    } else {
+      lede = "你离山的 " + away + " 里，聚灵阵仍在缓缓运转。";
+    }
+    var body =
+      '<svg class="offline-art icon" viewBox="0 0 120 60" aria-hidden="true"><use href="#icon-cloud-path"></use></svg>' +
+      '<p class="modal-kicker">洞中无历日</p>' +
+      '<h3 id="offlineTitle">闭关归来</h3>' +
+      '<p class="offline-duration">' + away + '</p>' +
+      '<p class="modal-lede">' + escapeHtml(lede) + '</p>' +
+      '<div class="offline-rewards">' +
+        '<div class="reward-tile"><span>灵气所得</span><strong>+' + fmtAmount(summary.qi) + '</strong></div>' +
+        '<div class="reward-tile"><span>修为所悟</span><strong>+' + fmtAmount(summary.cultivation) + '</strong></div>' +
+      '</div>' +
+      '<ul class="offline-notes">' + offlineNotes(summary).map(function (n) { return "<li>" + escapeHtml(n) + "</li>"; }).join("") + '</ul>' +
+      '<button class="primary-btn" type="button" data-action="close-modal" data-autofocus>收下所得</button>';
+    openModal(modalShell("offline", "offlineTitle", "offline-modal", body), "offline");
+  }
+  function openBreakthroughModal(result) {
+    var realm = result.realm;
+    var final = !!result.final;
+    var pill = result.pillUsed;
+    var kicker = final ? "大道初成 · 此界圆满" : (pill ? "丹成道基 · 叩问天门" : "气满周天 · 叩问天门");
+    var meta = final ? "已证 " + realm.name + " · 仍可静修吐纳" : (pill ? "已服 " + pill.name + " · 第 " + (realm.index + 1) + " 境" : "修为盈满 · 第 " + (realm.index + 1) + " 境");
+    var body =
+      '<div class="ceremony-aura" aria-hidden="true"></div>' +
+      '<div class="ceremony-seal" aria-hidden="true"><span>' + (final ? "化" : "破") + '</span><span>' + (final ? "神" : "境") + '</span></div>' +
+      '<p class="ceremony-eyebrow">' + escapeHtml(kicker) + '</p>' +
+      '<h2 class="ceremony-title" id="ceremonyTitle">' + escapeHtml(realm.name) + '</h2>' +
+      '<div class="ceremony-rule" aria-hidden="true"><span></span></div>' +
+      '<p class="ceremony-quote">' + escapeHtml(realm.quote) + '</p>' +
+      '<div class="ceremony-meta"><svg class="icon" aria-hidden="true"><use href="#icon-check"></use></svg>' + escapeHtml(meta) + '</div>' +
+      '<button class="primary-btn" type="button" data-action="close-modal" data-autofocus>' + (final ? "谨记此心" : "继续修行") + '</button>';
+    var shell = modalShell("ceremony", "ceremonyTitle", "breakthrough-modal", body, { noClose: false });
+    openModal(shell, "ceremony");
+  }
+  function openTravelModal(result) {
+    var heading = result.isNew ? "行囊里多了一页山水" : "旧地重游，风物如故";
+    var noteKicker = result.isNew ? ("新录见闻 · " + result.destinationName) : ("重温 · " + result.destinationName);
+    var body =
+      '<svg class="travel-modal-art icon" viewBox="0 0 160 70" aria-hidden="true"><use href="#icon-cloud-path"></use></svg>' +
+      '<p class="modal-kicker">云游归来 · ' + escapeHtml(result.destinationName) + '</p>' +
+      '<h3 id="rewardTitle">' + heading + '</h3>' +
+      '<div class="reward-summary">' +
+        '<span class="reward-pill">青元草 +' + fmtInt(result.herbs) + '</span>' +
+        '<span class="reward-pill">灵气 +' + fmtAmount(result.qi) + '</span>' +
+        '<span class="reward-pill">见闻 ' + result.discovered + ' / ' + result.totalNotes + '</span>' +
+      '</div>' +
+      '<div class="reward-note"><span>' + escapeHtml(noteKicker) + '</span><h4>' + escapeHtml(result.note.title) + '</h4><p>' + escapeHtml(result.note.text) + '</p></div>' +
+      '<button class="primary-btn" type="button" data-action="close-modal" data-autofocus>收进行囊</button>';
+    openModal(modalShell("travel-reward", "rewardTitle", "reward-modal", body), "travel-reward");
+  }
+
+  /* ---------- 页签 ---------- */
+  function switchTab(name, focus) {
+    if (["practice", "scrolls", "cave", "travel"].indexOf(name) < 0) name = "practice";
+    app.tab = name;
+    $all(".page").forEach(function (page) { page.hidden = page.getAttribute("data-page") !== name; });
+    $all(".nav-btn").forEach(function (btn) {
+      var active = btn.getAttribute("data-tab") === name;
+      btn.classList.toggle("is-active", active);
+      if (active) btn.setAttribute("aria-current", "page");
+      else btn.removeAttribute("aria-current");
+    });
+    var scroll = byId("mainScroll");
+    if (scroll) scroll.scrollTop = 0;
+    updateLive(Date.now());
+    if (focus) {
+      var page = $('.page[data-page="' + name + '"]');
+      if (page && scroll && !app.modalOpen) {
+        try { scroll.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
+      }
+    }
+  }
+
+  /* ---------- 动态结构 ---------- */
+  function buildUpgrades() {
+    var list = byId("upgradeList");
+    if (!list) return;
+    list.innerHTML = E.UPGRADE_KEYS.map(function (key) {
+      var def = E.UPGRADES[key];
+      return '<article class="scroll-card upgrade-card" data-upgrade-card="' + key + '">' +
+        '<div class="scroll-head">' +
+          '<span class="scroll-index" aria-hidden="true">' + def.indexLabel + '</span>' +
+          '<div class="scroll-title-wrap">' +
+            '<div class="scroll-title-row"><h3>' + escapeHtml(def.name) + '</h3><span class="level-chip" data-upgrade-level>尚未参悟</span></div>' +
+            '<p class="scroll-flavor">' + escapeHtml(def.flavor) + '</p>' +
+          '</div>' +
+        '</div>' +
+        '<div class="upgrade-action-row">' +
+          '<p class="effect-line" data-upgrade-effect></p>' +
+          '<button class="buy-btn" type="button" data-action="buy-upgrade" data-key="' + key + '"></button>' +
+        '</div>' +
+      '</article>';
+    }).join("");
+  }
+
+  function lockedView(kind, iconId, title, copy) {
+    return '<div class="locked-view">' +
+      '<div class="locked-art"><svg class="icon" aria-hidden="true"><use href="#' + iconId + '"></use></svg></div>' +
+      '<span class="locked-badge"><svg class="icon" aria-hidden="true"><use href="#icon-lock"></use></svg>' + (kind === "cave" ? "炼气二层开启" : "炼气三层开启") + '</span>' +
+      '<h2>' + escapeHtml(title) + '</h2>' +
+      '<p>' + escapeHtml(copy) + '</p>' +
+      '<button class="ink-btn" type="button" data-action="switch-tab" data-tab="practice">回庐静修</button>' +
+    '</div>';
+  }
+
+  function recipeHtml(id) {
+    var def = E.PILL_RECIPES[id];
+    return '<div class="recipe" data-recipe="' + id + '">' +
+      '<div class="recipe-head">' +
+        '<div class="recipe-name"><h4>' + escapeHtml(def.name) + '</h4><span class="count-tag" data-pill-count></span></div>' +
+        '<span class="recipe-bonus" data-pill-bonus></span>' +
+      '</div>' +
+      '<p class="recipe-flavor">' + escapeHtml(def.flavor) + '</p>' +
+      '<div class="recipe-foot">' +
+        '<span class="recipe-cost" data-pill-cost></span>' +
+        '<button class="buy-btn" type="button" data-action="craft-pill" data-id="' + id + '"></button>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function buildCave() {
+    var root = byId("caveContent");
+    if (!root) return;
+    var s = app.state;
+    if (s.realm < 1) {
+      root.innerHTML = lockedView("cave", "icon-bamboo-gate", "竹隐小庐，尚待君开",
+        "破入炼气二层，可打理灵田、开炉炼丹。先回庐静修，待经脉渐通，松风自会引你入门。");
+      return;
+    }
+    var g = Game.getGardenStats(s);
+    var alchemyUnlocked = s.realm >= E.BREAKTHROUGH_UNLOCK_STAGE;
+    var plots = "";
+    for (var i = 0; i < E.PLOT_COUNT; i++) {
+      plots += '<div class="plot" data-plot="' + i + '" data-stage="empty">' +
+        '<div class="plot-art"><div class="plot-disc">' +
+          '<svg class="sprout-icon icon" viewBox="0 0 64 64" aria-hidden="true">' +
+            '<ellipse cx="32" cy="51" rx="23" ry="5.5" fill="currentColor" opacity=".14"/>' +
+            '<path d="M9 51c7-3.4 15-3.8 23-1 8-2.8 16-2.4 23 1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" opacity=".38"/>' +
+            '<g class="sprout-empty"><path d="M22 48c1-4 4-6 8-6M42 48c-1-4-4-6-8-6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" opacity=".42"/><circle cx="32" cy="44" r="2" fill="currentColor" opacity=".36"/></g>' +
+            '<g class="sprout-growing"><path d="M32 49V31" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/><path d="M32 37c-8 .3-12-2.7-13.3-8.5 7-.5 11.3 2 13.3 8.5Z" fill="currentColor" opacity=".82"/><path d="M32 33c1-6.4 4.7-9.6 11.7-10.2.3 6.4-3 10.4-11.7 10.2Z" fill="currentColor" opacity=".62"/></g>' +
+            '<g class="sprout-full"><path d="M32 50V24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/><path d="M32 41c-10 .3-15-3.4-16.5-10.5 8.8-.6 14 2.6 16.5 10.5Z" fill="currentColor" opacity=".9"/><path d="M32 35c1.2-8 5.8-12 14.5-12.7.4 7.8-3.8 12.8-14.5 12.7Z" fill="currentColor" opacity=".72"/><path d="M32 29c-6.8-.3-10.6-3.4-11.3-9.4 6.3-.1 10 2.8 11.3 9.4Z" fill="currentColor" opacity=".52"/><path d="M32 24c.4-6.1 3.3-9.1 8.5-9.5.3 5.6-2.4 9-8.5 9.5Z" fill="currentColor" opacity=".6"/><circle cx="48" cy="23" r="1.7" fill="#fff4ce"/><circle cx="17" cy="31" r="1.3" fill="#fff4ce"/></g>' +
+          '</svg>' +
+        '</div></div>' +
+        '<span class="plot-status" data-plot-status>空畦</span>' +
+        '<span class="plot-time" data-plot-time>待播种</span>' +
+      '</div>';
+    }
+    var alchemyBody;
+    if (!alchemyUnlocked) {
+      alchemyBody = '<div class="sub-locked">' +
+        '<svg class="icon" aria-hidden="true"><use href="#icon-lock"></use></svg>' +
+        '<div><strong>炉火未燃</strong>破入炼气三层，便可开炉炼制聚气丹与洗髓丹。先收灵草，静候炉火。</div>' +
+      '</div>';
+    } else {
+      var bp = Game.getBreakPill(s);
+      alchemyBody = E.PILL_KEYS.map(recipeHtml).join("");
+      if (bp) {
+        alchemyBody += '<div class="break-pill-card" data-break-pill="' + bp.key + '">' +
+          '<div class="break-pill-head">' +
+            '<span class="break-pill-seal" aria-hidden="true"><span>破</span><span>境</span></span>' +
+            '<div><h4>' + escapeHtml(bp.name) + '</h4><p>' + escapeHtml(bp.flavor) + '</p></div>' +
+          '</div>' +
+          '<div class="recipe-foot">' +
+            '<span class="recipe-cost" data-break-cost></span>' +
+            '<button class="buy-btn" type="button" data-action="craft-break-pill" data-key="' + bp.key + '"></button>' +
+          '</div>' +
+        '</div>';
+      }
+      alchemyBody += '<p class="alchemy-note">丹成即服，药力永久留存；不设时限，不必追赶。破境丹炼成一枚便可，待修为盈满时再服。</p>';
+    }
+    root.innerHTML =
+      '<header class="page-heading">' +
+        '<p class="eyebrow">竹隐小庐 · 灵田与丹炉</p>' +
+        '<h2>洞府</h2>' +
+        '<p class="page-lede">引泉灌畦，候火炼丹。草木有时，炉火亦有时。</p>' +
+      '</header>' +
+      '<div class="cave-summary"><span>庐中灵草</span><span>青元草 <strong data-herbs>0</strong> 株</span></div>' +
+      '<section class="card garden-card" aria-labelledby="gardenTitle">' +
+        '<div class="section-card-head">' +
+          '<div><p class="eyebrow">灵田 · 三畦</p><h3 id="gardenTitle">春雨畦</h3></div>' +
+          '<span class="soft-tag" data-garden-tag></span>' +
+        '</div>' +
+        '<p class="card-desc">青元草喜山雾，需静候 <span data-garden-grow></span> 息方能采收。离线时也照常生长。</p>' +
+        '<div class="plots" role="group" aria-label="三畦灵田">' + plots + '</div>' +
+        '<button class="primary-btn" id="tendBtn" type="button" data-action="tend-garden"></button>' +
+        '<div class="garden-upgrade-row">' +
+          '<div class="garden-upgrade-copy"><strong data-garden-up-level></strong><span data-garden-up-effect></span></div>' +
+          '<button class="buy-btn" type="button" data-action="upgrade-garden"></button>' +
+        '</div>' +
+      '</section>' +
+      '<section class="card alchemy-card" aria-labelledby="alchemyTitle">' +
+        '<div class="section-card-head">' +
+          '<div><p class="eyebrow">丹炉 · 竹火</p><h3 id="alchemyTitle">竹火丹炉</h3></div>' +
+          '<span class="soft-tag">' + (alchemyUnlocked ? "炉火常温" : "炼气三层开启") + '</span>' +
+        '</div>' +
+        '<p class="card-desc">以青元草入炉，借灵气成丹。</p>' +
+        alchemyBody +
+      '</section>';
+  }
+
+  function journeyHtml() {
+    var s = app.state;
+    var active = s.travel.active;
+    if (!active) {
+      return '<div class="journey-card journey-empty" id="journeyCard">' +
+        '<div class="journey-empty-inner">' +
+          '<svg class="journey-empty-icon icon" viewBox="0 0 160 70" aria-hidden="true"><use href="#icon-cloud-path"></use></svg>' +
+          '<div><p class="eyebrow on-dark">庐中无事</p><h3>山水有约，缓步而行</h3><p>一次只访一处。行囊归来后，再择下一程。</p></div>' +
+        '</div>' +
+      '</div>';
+    }
+    var dest = null;
+    for (var i = 0; i < E.TRAVELS.length; i++) if (E.TRAVELS[i].id === active.id) dest = E.TRAVELS[i];
+    if (!dest) return "";
+    return '<div class="journey-card" id="journeyCard" data-journey-id="' + dest.id + '">' +
+      '<div class="journey-top">' +
+        '<div><p class="eyebrow on-dark" data-journey-kicker>云游途中</p><h3 data-journey-name>' + escapeHtml(dest.name) + '</h3><p>' + escapeHtml(dest.verse) + '</p></div>' +
+        '<svg class="journey-crane icon" viewBox="0 0 120 60" aria-hidden="true"><use href="#icon-crane"></use></svg>' +
+      '</div>' +
+      '<div class="journey-progress"><span class="journey-progress-fill" data-journey-progress></span></div>' +
+      '<div class="journey-foot">' +
+        '<span class="journey-status" data-journey-status></span>' +
+        '<button class="journey-btn" type="button" data-action="claim-travel" data-journey-btn></button>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function travelCardHtml(dest, index) {
+    var roman = ["一", "二", "三", "四"][index] || String(index + 1);
+    return '<article class="card travel-card" data-travel-card="' + dest.id + '">' +
+      '<div class="travel-head">' +
+        '<span class="travel-index" aria-hidden="true">' + roman + '</span>' +
+        '<div class="travel-title">' +
+          '<div class="travel-title-row"><h3>' + escapeHtml(dest.name) + '</h3><span class="travel-time-tag">约 ' + formatDurationShort(dest.durationSeconds) + '</span></div>' +
+          '<p class="travel-verse">' + escapeHtml(dest.verse) + '</p>' +
+        '</div>' +
+      '</div>' +
+      '<div class="travel-reward">' +
+        '<p class="reward-copy"><span class="reward-herb">青元草 ×' + dest.herbs + '</span> · 灵气约 ' + Math.round(dest.qiSeconds / 60) + ' 分钟产出</p>' +
+        '<span class="discovery-count" data-discovery-count></span>' +
+      '</div>' +
+      '<button class="buy-btn" type="button" data-action="start-travel" data-travel-id="' + dest.id + '" data-travel-button></button>' +
+    '</article>';
+  }
+
+  function journalHtml() {
+    var s = app.state;
+    var entries = s.journal.slice(0, JOURNAL_VISIBLE);
+    if (!entries.length) return '<p class="journal-empty">尚未落笔。</p>';
+    var html = entries.map(function (entry) {
+      var kicker = entry.kicker || "道途纪事";
+      return '<article class="journal-item" data-type="' + escapeHtml(entry.type) + '">' +
+        '<div class="journal-rail" aria-hidden="true"><span class="journal-dot"></span></div>' +
+        '<div class="journal-body">' +
+          '<div class="journal-meta"><span class="journal-kicker">' + escapeHtml(kicker) + '</span><time>' + escapeHtml(formatStamp(entry.at, s)) + '</time></div>' +
+          '<h4>' + escapeHtml(entry.title) + '</h4>' +
+          '<p>' + escapeHtml(entry.text) + '</p>' +
+        '</div>' +
+      '</article>';
+    }).join("");
+    if (s.journal.length > JOURNAL_VISIBLE) {
+      html += '<p class="journal-more">只录最近二十则，旧事已随云去。</p>';
+    }
+    return html;
+  }
+
+  function buildTravel() {
+    var root = byId("travelContent");
+    if (!root) return;
+    var s = app.state;
+    if (s.realm < 2) {
+      root.innerHTML = lockedView("travel", "icon-cloud-path", "山外青山，尚待启程",
+        "破入炼气三层，可携一只行囊，漫游青岚山水。途中不争不战，只收几页见闻、几株灵草。");
+      return;
+    }
+    var stats = Game.getStats(s);
+    root.innerHTML =
+      '<header class="page-heading">' +
+        '<p class="eyebrow">行旅 · 山水见闻</p>' +
+        '<h2>云游</h2>' +
+        '<p class="page-lede">行到水穷处，坐看云起时。一程只访一处，归来时自有清风满袖。</p>' +
+      '</header>' +
+      journeyHtml() +
+      '<div class="travel-section-title"><h3>择一处启程</h3><span>不争不战 · 随缘见闻</span></div>' +
+      '<div class="travel-list">' + E.TRAVELS.map(travelCardHtml).join("") + '</div>' +
+      '<div class="stat-grid" aria-label="修行小计">' +
+        '<div class="stat-cell"><span>入山</span><strong data-stat="day"></strong></div>' +
+        '<div class="stat-cell"><span>吐纳</span><strong data-stat="taps"></strong></div>' +
+        '<div class="stat-cell"><span>云游</span><strong data-stat="trips"></strong></div>' +
+        '<div class="stat-cell"><span>服丹</span><strong data-stat="pills"></strong></div>' +
+      '</div>' +
+      '<div class="travel-section-title"><h3>道途纪事</h3><span>近事二十则</span></div>' +
+      '<div class="journal-list" id="journalList">' + journalHtml() + '</div>';
+  }
+
+  /* ---------- 实时刷新 ---------- */
+  function upgradeEffectText(state, key) {
+    var def = E.UPGRADES[key];
+    var level = state.upgrades[key];
+    var maxed = !!def.maxLevel && level >= def.maxLevel;
+    var cur = Game.getEffects(state);
+    var fake = Object.assign({}, state, { upgrades: Object.assign({}, state.upgrades) });
+    fake.upgrades[key] = level + (maxed ? 0 : 1);
+    var next = Game.getEffects(fake);
+    var text;
+    switch (key) {
+      case "breathing":
+        text = "每次吐纳：+" + fmtRate(cur.tapQi) + " → +" + fmtRate(next.tapQi) + " 灵气";
+        break;
+      case "array":
+        text = "灵气汇聚：+" + fmtRate(cur.qiPerSec) + " → +" + fmtRate(next.qiPerSec) + " / 息";
+        break;
+      case "marrow":
+        text = "修为获取：+" + (state.upgrades.marrow * 2) + "% → +" + ((state.upgrades.marrow + 1) * 2) + "%";
+        break;
+      case "turtle":
+        text = "闭关：" + capHours(cur) + " 时 · " + effPercent(cur) + "% → " + capHours(next) + " 时 · " + effPercent(next) + "%";
+        break;
+      default:
+        text = "";
+    }
+    if (maxed) {
+      if (key === "turtle") return "闭关：" + capHours(cur) + " 时 · " + effPercent(cur) + "% · 已臻圆满";
+      return text + " · 已臻圆满";
+    }
+    if (!def.unlockStage || state.realm >= def.unlockStage) return text;
+    return "参悟后 · " + text;
+  }
+
+  function updateUpgradeCards() {
+    var s = app.state;
+    E.UPGRADE_KEYS.forEach(function (key) {
+      var card = $('[data-upgrade-card="' + key + '"]');
+      if (!card) return;
+      var def = E.UPGRADES[key];
+      var info = Game.getUpgradeInfo(s, key);
+      var level = s.upgrades[key];
+      setText($("[data-upgrade-level]", card), level === 0 ? "尚未参悟" : "第 " + level + " 重");
+      setText($("[data-upgrade-effect]", card), upgradeEffectText(s, key));
+      toggleClass(card, "is-locked", !info.unlocked);
+      toggleClass(card, "is-affordable", info.affordable);
+      var btn = $("[data-action='buy-upgrade']", card);
+      var label;
+      var canClick = false;
+      if (!info.unlocked) {
+        label = E.REALMS[def.unlockStage].name + "开启";
+      } else if (info.maxed) {
+        label = "已臻圆满";
+      } else if (info.affordable) {
+        label = "参悟 · " + fmtInt(info.cost) + " 灵气";
+        canClick = true;
+      } else {
+        label = "灵气不足 · " + fmtInt(info.cost);
+      }
+      setText(btn, label);
+      setDisabled(btn, !canClick);
+    });
+  }
+
+  function plotState(plot, now, growMs) {
+    if (!plot.plantedAt) return { stage: "empty", progress: 0 };
+    if (now >= plot.readyAt) return { stage: "ready", progress: 1, remainingMs: 0 };
+    var total = Math.max(1, plot.readyAt - plot.plantedAt);
+    return { stage: "growing", progress: Math.max(0, Math.min(1, (now - plot.plantedAt) / total)), remainingMs: Math.max(0, plot.readyAt - now) };
+  }
+
+  function updateCaveLive(now) {
+    var s = app.state;
+    if (s.realm < 1) return;
+    var g = Game.getGardenStats(s);
+    var effects = Game.getEffects(s);
+    setText($("[data-herbs]"), fmtInt(s.herbs));
+    setText($("[data-garden-tag]"), "每畦 " + g.yieldPerPlot + " 株");
+    setText($("[data-garden-grow]"), String(g.growSeconds));
+    var readyCount = 0;
+    var emptyCount = 0;
+    var minRemain = Infinity;
+    $all("[data-plot]").forEach(function (node, index) {
+      var plot = s.garden.plots[index] || { plantedAt: null, readyAt: null };
+      var ps = plotState(plot, now);
+      if (node.getAttribute("data-stage") !== ps.stage) node.setAttribute("data-stage", ps.stage);
+      node.style.setProperty("--plot-progress", (ps.progress * 100).toFixed(1));
+      var statusNode = $("[data-plot-status]", node);
+      var timeNode = $("[data-plot-time]", node);
+      if (ps.stage === "empty") {
+        emptyCount++;
+        setText(statusNode, "空畦");
+        setText(timeNode, "待播种");
+        node.setAttribute("aria-label", "第 " + (index + 1) + " 畦：空畦");
+      } else if (ps.stage === "ready") {
+        readyCount++;
+        setText(statusNode, "可采收");
+        setText(timeNode, "可收 " + g.yieldPerPlot + " 株");
+        node.setAttribute("aria-label", "第 " + (index + 1) + " 畦：青元草已成熟，可采收");
+      } else {
+        minRemain = Math.min(minRemain, ps.remainingMs);
+        setText(statusNode, "生长中");
+        setText(timeNode, fmtClockMs(ps.remainingMs) + " 后");
+        node.setAttribute("aria-label", "第 " + (index + 1) + " 畦：青元草生长中，尚有 " + Math.ceil(ps.remainingMs / 1000) + " 秒");
+      }
+    });
+
+    var tendBtn = byId("tendBtn");
+    if (tendBtn) {
+      if (readyCount > 0) {
+        setText(tendBtn, "收成并续种 · " + readyCount + " 畦可采");
+        tendBtn.disabled = false;
+        tendBtn.classList.add("is-ready");
+      } else if (emptyCount > 0) {
+        setText(tendBtn, emptyCount === E.PLOT_COUNT ? "播下青元草 · 三畦" : "播下余下 " + emptyCount + " 畦");
+        tendBtn.disabled = false;
+        tendBtn.classList.remove("is-ready");
+      } else {
+        setText(tendBtn, "灵草生长中 · " + fmtClockMs(minRemain === Infinity ? 0 : minRemain));
+        tendBtn.disabled = true;
+        tendBtn.classList.remove("is-ready");
+      }
+    }
+
+    setText($("[data-garden-up-level]"), "春雨诀 · 第 " + g.level + " 重");
+    if (g.maxed) {
+      setText($("[data-garden-up-effect]"), "已至十二重 · 每畦 " + g.yieldPerPlot + " 株 · 成熟 " + g.growSeconds + " 秒");
+    } else {
+      setText($("[data-garden-up-effect]"), "下一重：每畦 " + g.nextYieldPerPlot + " 株 · 成熟 " + g.nextGrowSeconds + " 秒");
+    }
+    var upBtn = $("[data-action='upgrade-garden']");
+    if (upBtn) {
+      var canUp = !g.maxed && s.herbs >= g.upgradeCost;
+      if (g.maxed) setText(upBtn, "已臻圆满");
+      else if (canUp) setText(upBtn, "参悟 · 草 ×" + fmtInt(g.upgradeCost));
+      else setText(upBtn, "草不足 · " + fmtInt(g.upgradeCost));
+      setDisabled(upBtn, !canUp);
+    }
+
+    E.PILL_KEYS.forEach(function (id) {
+      var recipe = $('[data-recipe="' + id + '"]');
+      if (!recipe) return;
+      var count = s.pills[id];
+      var cost = Game.getPillCost(s, id);
+      var btn = $("[data-action='craft-pill']", recipe);
+      var enoughHerbs = s.herbs >= cost.herbs;
+      var enoughQi = s.qi >= cost.qi;
+      setText($("[data-pill-count]", recipe), "已服 " + fmtInt(count) + " 枚");
+      setText($("[data-pill-bonus]", recipe), (id === "qi" ? "灵气产出 +" : "修为获取 +") + Math.round(count * 2) + "%");
+      setText($("[data-pill-cost]", recipe), "青元草 " + fmtInt(cost.herbs) + " · 灵气 " + fmtInt(cost.qi));
+      var canCraft = enoughHerbs && enoughQi;
+      setText(btn, canCraft ? "开炉炼制" : (!enoughHerbs ? "青元草不足" : "灵气不足"));
+      setDisabled(btn, !canCraft);
+    });
+
+    var bpKey = null;
+    for (var k in E.BREAK_PILLS) if (E.BREAK_PILLS[k].fromStage === s.realm) bpKey = k;
+    var bpCard = bpKey ? $('[data-break-pill="' + bpKey + '"]') : null;
+    if (bpCard) {
+      var bp = E.BREAK_PILLS[bpKey];
+      var have = s.pills.breakthrough[bpKey] > 0;
+      var bpBtn = $("[data-action='craft-break-pill']", bpCard);
+      var bpEnoughHerbs = s.herbs >= bp.herbs;
+      var bpEnoughQi = s.qi >= bp.qi;
+      setText($("[data-break-cost]", bpCard), "青元草 " + fmtInt(bp.herbs) + " · 灵气 " + fmtInt(bp.qi));
+      if (have) {
+        setText(bpBtn, "已炼成 · 待破境");
+        setDisabled(bpBtn, true);
+        bpCard.classList.add("is-ready");
+      } else {
+        var canBp = bpEnoughHerbs && bpEnoughQi;
+        setText(bpBtn, canBp ? "开炉炼制" : (!bpEnoughHerbs ? "青元草不足" : "灵气不足"));
+        setDisabled(bpBtn, !canBp);
+        bpCard.classList.remove("is-ready");
+      }
+    }
+  }
+
+  function updateTravelLive(now) {
+    var s = app.state;
+    if (s.realm < 2) return;
+    var ts = Game.getTravelState(s, now);
+    var active = ts.active;
+    var card = byId("journeyCard");
+    if (active && card) {
+      card.classList.toggle("is-ready", ts.ready);
+      setText($("[data-journey-kicker]", card), ts.ready ? "行囊已归" : "云游途中");
+      var fill = $("[data-journey-progress]", card);
+      if (fill) fill.style.width = (ts.progress * 100).toFixed(2) + "%";
+      setText($("[data-journey-status]", card), ts.ready ? "已归庐，待你收取行囊" : "尚在途中 · " + fmtClockMs(ts.remainingMs));
+      var jbtn = $("[data-journey-btn]", card);
+      if (jbtn) {
+        setDisabled(jbtn, !ts.ready);
+        setText(jbtn, ts.ready ? "收取行囊" : "尚未归来");
+      }
+    }
+    E.TRAVELS.forEach(function (dest) {
+      var dcard = $('[data-travel-card="' + dest.id + '"]');
+      if (!dcard) return;
+      var unlocked = s.realm >= dest.unlockStage;
+      var isActive = !!active && active.id === dest.id;
+      var isReady = isActive && ts.ready;
+      toggleClass(dcard, "is-locked", !unlocked);
+      toggleClass(dcard, "is-active", isActive);
+      setText($("[data-discovery-count]", dcard), "见闻 " + s.travel.discovered[dest.id] + " / " + dest.notes.length);
+      var btn = $("[data-travel-button]", dcard);
+      var label;
+      var can = false;
+      if (!unlocked) {
+        label = E.REALMS[dest.unlockStage].name + "开启";
+      } else if (isActive) {
+        label = isReady ? "先收行囊" : "正在此间";
+      } else if (active) {
+        label = ts.ready ? "先收行囊" : "行囊未归";
+      } else {
+        label = "启程";
+        can = true;
+      }
+      setText(btn, label);
+      setDisabled(btn, !can);
+    });
+    var stats = Game.getStats(s);
+    setText($("[data-stat='day']"), "第 " + stats.day + " 日");
+    setText($("[data-stat='taps']"), fmtInt(stats.taps) + " 次");
+    setText($("[data-stat='trips']"), fmtInt(stats.trips) + " 次");
+    setText($("[data-stat='pills']"), fmtInt(stats.pillsTaken) + " 枚");
+  }
+
+  function updateLive(now) {
+    if (!app.state) return;
+    now = typeof now === "number" && isFinite(now) ? now : Date.now();
+    app.now = now;
+    var s = app.state;
+    var effects = Game.getEffects(s);
+    var realm = Game.getRealm(s);
+    var next = Game.getNextRealm(s);
+    var req = Game.getRequirement(s);
+    var status = Game.getBreakthroughStatus(s);
+    var final = !next;
+
+    setText(byId("realmName"), realm.name);
+    setText(byId("chapterLabel"), realm.chapter);
+    setText(byId("realmQuote"), realm.quote);
+    document.title = "云岫问道 · " + realm.name;
+
+    setText(byId("resQi"), fmtAmount(s.qi));
+    setText(byId("resQiRate"), "+" + fmtRate(effects.qiPerSec) + " / 息");
+    if (s.realm >= 1) {
+      setText(byId("resHerbs"), fmtInt(s.herbs));
+      setText(byId("resHerbSub"), "灵田每畦 " + Game.getGardenStats(s).yieldPerPlot + " 株");
+    } else {
+      setText(byId("resHerbs"), "未启");
+      setText(byId("resHerbSub"), "炼气二层开田");
+    }
+    setText(byId("resCultRate"), "+" + fmtRate(effects.cultivationPerSec) + " / 息");
+    setText(byId("resRealmHint"), next ? "下一境" : "已圆满");
+    setText(byId("orbGain"), "+" + fmtRate(effects.tapQi) + " 灵气");
+    setText(byId("cultRate"), "+" + fmtRate(effects.cultivationPerSec));
+
+    var cultValue = byId("cultValue");
+    var cultReq = byId("cultReq");
+    var fill = byId("cultFill");
+    var track = byId("cultTrack");
+    if (!isFinite(req)) {
+      setText(cultValue, "圆满");
+      setText(cultReq, "· 大道无涯");
+      if (fill) fill.style.width = "100%";
+      if (track) {
+        track.setAttribute("aria-valuenow", "100");
+        track.setAttribute("aria-valuemax", "100");
+        track.setAttribute("aria-valuetext", "已证" + realm.name + "，大道无涯");
+      }
+    } else {
+      var pct = Math.max(0, Math.min(100, (s.cultivation / req) * 100));
+      setText(cultValue, fmtAmount(s.cultivation));
+      setText(cultReq, "/ " + fmtAmount(req));
+      if (fill) fill.style.width = pct.toFixed(2) + "%";
+      if (track) {
+        track.setAttribute("aria-valuenow", String(Math.round(s.cultivation * 100) / 100));
+        track.setAttribute("aria-valuemax", String(req));
+        track.setAttribute("aria-valuetext", fmtAmount(s.cultivation) + " / " + fmtAmount(req) + " 修为");
+      }
+    }
+
+    var card = byId("cultivationCard");
+    var breakBtn = byId("breakBtn");
+    var breakLabel = byId("breakLabel");
+    var hint = byId("cultHint");
+    var tapHint = byId("tapCultHint");
+    var counted = isFinite(req) ? Math.max(0, req - s.cultivation) : 0;
+    var tapped = isFinite(req) ? Math.min(counted, effects.tapCultivation) : effects.tapCultivation;
+    toggleClass(card, "is-ready", status.ok || status.reason === "pill");
+    breakBtn.classList.remove("is-ready", "is-pill", "is-max");
+
+    if (status.reason === "max") {
+      breakBtn.disabled = true;
+      breakBtn.classList.add("is-max");
+      setText(breakLabel, "此界圆满 · 大道无涯");
+      setText(hint, "化神初期 · 此界修行已臻圆满");
+      setText(tapHint, "仍可吐纳聚气");
+    } else if (status.reason === "cultivation") {
+      breakBtn.disabled = true;
+      setText(breakLabel, "修为未满 · 尚需 " + fmtAmount(counted) + " 修为");
+      setText(hint, "距" + next.name + " · 尚需 " + fmtAmount(counted) + " 修为");
+      setText(tapHint, "吐纳 +" + fmtAmount(tapped) + " 修为");
+    } else if (status.reason === "pill") {
+      breakBtn.disabled = false;
+      breakBtn.classList.add("is-ready", "is-pill");
+      setText(breakLabel, "修为已满 · 需" + status.pill.name + "，前往丹房");
+      setText(hint, "修为已满 · 丹炉尚缺 " + status.pill.name);
+      setText(tapHint, "吐纳只聚灵气");
+    } else {
+      breakBtn.disabled = false;
+      breakBtn.classList.add("is-ready");
+      setText(breakLabel, "叩问天门 · 破入" + next.name);
+      setText(hint, "修为已满，可叩问天门");
+      setText(tapHint, "吐纳只聚灵气");
+    }
+
+    var guide = byId("guideTip");
+    if (guide) guide.hidden = !(s.realm === 0 && !s.flags.guideDismissed);
+    applyQuickSoundUI();
+    updateUpgradeCards();
+    updateCaveLive(now);
+    updateTravelLive(now);
+  }
+
+  function renderAll() {
+    var active = document.activeElement;
+    var focusAction = active && active.getAttribute ? active.getAttribute("data-action") : null;
+    var focusKey = active && active.getAttribute ? active.getAttribute("data-key") : null;
+    var focusId = active && active.getAttribute ? active.getAttribute("data-id") : null;
+    var focusTravel = active && active.getAttribute ? active.getAttribute("data-travel-id") : null;
+    buildUpgrades();
+    buildCave();
+    buildTravel();
+    updateLive(app.now || Date.now());
+    if (focusAction) {
+      var selector = '[data-action="' + focusAction + '"]';
+      if (focusKey) selector += '[data-key="' + focusKey + '"]';
+      if (focusId) selector += '[data-id="' + focusId + '"]';
+      if (focusTravel) selector += '[data-travel-id="' + focusTravel + '"]';
+      var replacement = $(selector);
+      if (replacement && !replacement.disabled) {
+        try { replacement.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
+      }
+    }
+  }
+
+  /* ---------- 动作 ---------- */
+  function animateTap(button, event, result) {
+    if (!button) return;
+    button.classList.remove("is-tapped");
+    void button.offsetWidth;
+    button.classList.add("is-tapped");
+    window.setTimeout(function () { button.classList.remove("is-tapped"); }, 330);
+    if (reducedMotion()) return;
+    var rect = button.getBoundingClientRect();
+    var usePointer = event && typeof event.clientX === "number" &&
+      (event.clientX > 0 || event.clientY > 0) &&
+      event.clientX >= rect.left && event.clientX <= rect.right &&
+      event.clientY >= rect.top && event.clientY <= rect.bottom;
+    var x = usePointer ? event.clientX - rect.left : rect.width / 2;
+    var y = usePointer ? event.clientY - rect.top : rect.height / 2;
+    var existing = $all(".qi-mote", button);
+    for (var i = 0; i < Math.max(0, 2 - Math.floor(existing.length / 2)); i++) {
+      var mote = document.createElement("span");
+      mote.className = "qi-mote";
+      mote.setAttribute("aria-hidden", "true");
+      mote.style.left = x + "px";
+      mote.style.top = y + "px";
+      mote.style.setProperty("--dx", (Math.random() * 62 - 31).toFixed(0) + "px");
+      mote.style.setProperty("--dy", (-42 - Math.random() * 36).toFixed(0) + "px");
+      mote.style.animationDelay = (i * 45) + "ms";
+      button.appendChild(mote);
+      window.setTimeout((function (node) {
+        return function () { if (node.parentNode) node.parentNode.removeChild(node); };
+      })(mote), 1200);
+    }
+    var floats = $all(".float-gain", button);
+    if (floats.length < 2) {
+      var gain = document.createElement("span");
+      gain.className = "float-gain";
+      gain.setAttribute("aria-hidden", "true");
+      gain.textContent = "灵气 +" + fmtRate(result.qi);
+      button.appendChild(gain);
+      window.setTimeout(function () { if (gain.parentNode) gain.parentNode.removeChild(gain); }, 930);
+    }
+  }
+
+  function doTap(button, event) {
+    if (app.modalOpen) return;
+    var now = Date.now();
+    var res = Game.tap(app.state, now);
+    app.dirty = true;
+    animateTap(button, event, res);
+    Sound.tap();
+    vibrate(7);
+    updateLive(now);
+    if (res.offline) openOfflineModal(res.offline);
+    else if (Date.now() - app.lastSave > 4500) writeSave();
+  }
+
+  function doBreakthrough() {
+    if (app.modalOpen) return;
+    var now = Date.now();
+    var res = Game.breakthrough(app.state, now);
+    if (!res.ok) {
+      if (res.reason === "pill") {
+        Sound.harvest();
+        switchTab("cave", true);
+        toast("修为已满，尚缺 " + res.pill.name + "，且往丹房炼制");
+        window.setTimeout(function () {
+          var target = $("[data-break-pill]");
+          if (target) {
+            try { target.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "center" }); } catch (err) { target.scrollIntoView(); }
+          }
+        }, 120);
+      } else if (res.reason === "cultivation") {
+        toast("修为尚浅，再静候片刻");
+      } else {
+        toast("此界修行已臻圆满");
+      }
+      updateLive(now);
+      return;
+    }
+    Sound.breakthrough();
+    vibrate(32);
+    renderAll();
+    updateLive(now);
+    writeSave();
+    openBreakthroughModal(res);
+    announce("破境成功，已至" + res.realm.name + "。" + res.realm.quote);
+  }
+
+  function doBuyUpgrade(button) {
+    var key = button.getAttribute("data-key");
+    var now = Date.now();
+    var res = Game.buyUpgrade(app.state, key, now);
+    if (!res.ok) {
+      if (res.reason === "qi") toast("灵气尚浅，再吐纳片刻");
+      else if (res.reason === "locked") toast("境界未至，此卷暂不可参悟");
+      return;
+    }
+    Sound.buy();
+    vibrate(10);
+    app.dirty = true;
+    renderAll();
+    updateLive(now);
+    toast(res.name + " · 第 " + res.level + " 重");
+    announce(res.name + "已参悟至第 " + res.level + " 重。");
+    if (Date.now() - app.lastSave > 4500) writeSave();
+  }
+
+  function doTendGarden() {
+    var now = Date.now();
+    var res = Game.tendGarden(app.state, now);
+    if (!res.ok) return;
+    if (!res.harvested && !res.planted) return;
+    app.dirty = true;
+    if (res.harvested > 0) { Sound.harvest(); vibrate(14); }
+    var parts = [];
+    if (res.herbs > 0) parts.push("收得青元草 ×" + res.herbs);
+    if (res.planted > 0) parts.push(res.harvested > 0 ? "已续种" : "已播下 " + res.planted + " 畦");
+    renderAll();
+    updateLive(now);
+    toast(parts.join(" · "));
+    if (Date.now() - app.lastSave > 4500) writeSave();
+  }
+
+  function doUpgradeGarden() {
+    var now = Date.now();
+    var res = Game.buyGardenUpgrade(app.state, now);
+    if (!res.ok) {
+      if (res.reason === "herbs") toast("青元草不足，待灵田再收一茬");
+      return;
+    }
+    Sound.buy();
+    vibrate(10);
+    app.dirty = true;
+    renderAll();
+    updateLive(now);
+    toast("春雨诀 · 第 " + res.level + " 重");
+    announce("春雨诀已参悟至第 " + res.level + " 重。");
+    if (Date.now() - app.lastSave > 4500) writeSave();
+  }
+
+  function doCraftPill(button) {
+    var id = button.getAttribute("data-id");
+    var now = Date.now();
+    var res = Game.craftPill(app.state, id, now);
+    if (!res.ok) {
+      if (res.reason === "herbs") toast("青元草不足，且待灵田收成");
+      else if (res.reason === "qi") toast("灵气不足，且再吐纳片刻");
+      return;
+    }
+    Sound.craft();
+    vibrate(12);
+    app.dirty = true;
+    renderAll();
+    updateLive(now);
+    toast("丹成 · " + res.name + "，已服下第 " + fmtInt(res.count) + " 枚");
+    announce("已炼成并服下" + res.name + "，共 " + res.count + " 枚。");
+    if (Date.now() - app.lastSave > 4500) writeSave();
+  }
+
+  function doCraftBreakPill(button) {
+    var key = button.getAttribute("data-key");
+    var now = Date.now();
+    var res = Game.craftBreakPill(app.state, key, now);
+    if (!res.ok) {
+      if (res.reason === "herbs") toast("青元草不足，且待灵田收成");
+      else if (res.reason === "qi") toast("灵气不足，且再吐纳片刻");
+      else if (res.reason === "have") toast("破境丹已炼成，只待修为盈满");
+      return;
+    }
+    Sound.craft();
+    vibrate(14);
+    app.dirty = true;
+    renderAll();
+    updateLive(now);
+    toast("丹成 · " + res.name + "，已收入行囊");
+    announce(res.name + "已炼成，待破境时服用。");
+    if (Date.now() - app.lastSave > 4500) writeSave();
+  }
+
+  function doStartTravel(button) {
+    var id = button.getAttribute("data-travel-id");
+    var now = Date.now();
+    var res = Game.startTravel(app.state, id, now);
+    if (!res.ok) {
+      if (res.reason === "claimFirst") toast("先收取已归的行囊，再启新程");
+      else if (res.reason === "busy") toast("行囊未归，且赏眼前山水");
+      else if (res.reason === "locked") toast("境界未至，山门尚未为你而开");
+      return;
+    }
+    Sound.travelStart();
+    vibrate(10);
+    app.dirty = true;
+    var dest = null;
+    for (var i = 0; i < E.TRAVELS.length; i++) if (E.TRAVELS[i].id === id) dest = E.TRAVELS[i];
+    renderAll();
+    updateLive(now);
+    toast("已启程 · " + (dest ? dest.name : "云游"));
+    announce("已启程前往" + (dest ? dest.name : "云游") + "。");
+    if (Date.now() - app.lastSave > 4500) writeSave();
+  }
+
+  function doClaimTravel() {
+    var now = Date.now();
+    var res = Game.claimTravel(app.state, now);
+    if (!res.ok) {
+      if (res.reason === "traveling") toast("尚未归来 · 尚有 " + fmtDuration(res.remainingSeconds));
+      else toast("庐中无事，且看云起");
+      return;
+    }
+    Sound.travelBack();
+    vibrate(18);
+    app.dirty = true;
+    renderAll();
+    updateLive(now);
+    writeSave();
+    openTravelModal(res);
+    announce("云游归来，收得青元草 " + res.herbs + " 株。" + (res.isNew ? "新录见闻：" + res.note.title : ""));
+  }
+
+  function handleAction(action, element, event) {
+    switch (action) {
+      case "tap": doTap(element, event); break;
+      case "breakthrough": doBreakthrough(); break;
+      case "buy-upgrade": doBuyUpgrade(element); break;
+      case "tend-garden": doTendGarden(); break;
+      case "upgrade-garden": doUpgradeGarden(); break;
+      case "craft-pill": doCraftPill(element); break;
+      case "craft-break-pill": doCraftBreakPill(element); break;
+      case "start-travel": doStartTravel(element); break;
+      case "claim-travel": doClaimTravel(); break;
+      case "switch-tab": switchTab(element.getAttribute("data-tab"), false); break;
+      case "dismiss-guide": Game.dismissGuide(app.state); app.dirty = true; updateLive(Date.now()); break;
+      case "open-settings": if (!app.modalOpen) openSettingsModal(); break;
+      case "close-modal": closeModal(); break;
+      case "toggle-sound": toggleSound(); break;
+      case "setting-sound": toggleSetting("sound"); break;
+      case "setting-haptic": toggleSetting("haptic"); break;
+      case "reset-save": resetSaveFlow(element); break;
+      default: break;
+    }
+  }
+
+  /* ---------- 时间推进与事件 ---------- */
+  function tick() {
+    if (!app.state) return;
+    var now = Date.now();
+    var res = Game.sync(app.state, now);
+    app.now = now;
+    if (res.offline) {
+      if (app.modalOpen) app.pendingOffline = res.offline;
+      else openOfflineModal(res.offline);
+    }
+    updateLive(now);
+    if (app.dirty && now - app.lastSave > 5000) writeSave();
+  }
+
+  function onKeyDown(event) {
+    if (!app.modalOpen) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      closeModal();
+      return;
+    }
+    if (event.key === "Tab") {
+      var list = modalFocusable();
+      if (!list.length) { event.preventDefault(); return; }
+      var first = list[0];
+      var last = list[list.length - 1];
+      var active = document.activeElement;
+      if (event.shiftKey && (active === first || !$("#modalRoot").contains(active))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (active === last || !$("#modalRoot").contains(active))) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+  }
+
+  function bindEvents() {
+    document.addEventListener("click", function (event) {
+      var target = event.target;
+      if (target && target.classList && target.classList.contains("modal-backdrop")) {
+        closeModal();
+        return;
+      }
+      var element = target && target.closest ? target.closest("[data-action]") : null;
+      if (!element) return;
+      handleAction(element.getAttribute("data-action"), element, event);
+    });
+    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "hidden") {
+        writeSave();
+      } else {
+        tick();
+      }
+    });
+    window.addEventListener("pagehide", writeSave);
+    window.addEventListener("beforeunload", writeSave);
+  }
+
+  function boot() {
+    var now = Date.now();
+    app.state = Game.load(readSave(), now);
+    var initial = Game.sync(app.state, now);
+    app.now = now;
+    bindEvents();
+    renderAll();
+    updateLive(now);
+    switchTab("practice", false);
+    writeSave();
+    window.setInterval(tick, 250);
+    if (initial.offline) {
+      openOfflineModal(initial.offline);
+    }
+    document.documentElement.setAttribute("data-ready", "true");
+  }
+
+  window.handleAndroidBack = function () {
+    if (app.modalOpen) {
+      closeModal();
+      return true;
+    }
+    if (app.tab !== "practice") {
+      switchTab("practice", true);
+      return true;
+    }
+    writeSave();
+    return false;
+  };
+  window.YunxiuApp = {
+    version: APP_VERSION,
+    saveNow: writeSave,
+    refresh: tick,
+    getTab: function () { return app.tab; }
+  };
+
+  boot();
+})();
