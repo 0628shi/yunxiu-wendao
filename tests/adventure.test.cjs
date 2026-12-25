@@ -268,19 +268,21 @@ test("山外除祟：弱修士会战败且不扣资源，完成三战后首通�
   assert.equal(s.adventure.attempts, 2);
 
   const hero = referenceFighter(1, "swordbone");
-  hero.qi = 0; hero.herbs = 0;
+  hero.qi = 0; hero.herbs = 0; hero.stones = 0;
   const rewards = [];
   for (let i = 0; i < 3; i++) {
-    const beforeQi = hero.qi, beforeHerbs = hero.herbs;
+    const beforeQi = hero.qi, beforeHerbs = hero.herbs, beforeStones = hero.stones;
     const res = Game.challengeAdventure(hero, "qinglan", T0);
     assert.equal(res.ok, true);
     assert.equal(res.win, true, "剑骨 + 均衡加点应能通过第 " + (i + 1) + " 战");
     assert.equal(res.index, i);
     assert.equal(res.rounds.length > 0, true);
     assert.equal(hero.adventure.progress.qinglan, i + 1);
+    assert.deepEqual(res.huntLoot, { stones: 10, qi: 15 }, "每次猎杀获胜都发本地点战利品");
+    assert.equal(hero.qi, beforeQi + 15 + (i === 2 ? 120 : 0), "守关首通在战利品之外另发 120 灵气");
+    assert.equal(hero.stones, beforeStones + 10 + (i === 2 ? 40 : 0), "守关首通另发 40 灵石");
     if (i < 2) {
       assert.equal(res.reward, null, "前两战不发首通奖励");
-      assert.equal(hero.qi, beforeQi, "战斗本身不直接给灵气");
       assert.equal(hero.herbs, beforeHerbs);
     } else {
       rewards.push(res);
@@ -288,20 +290,28 @@ test("山外除祟：弱修士会战败且不扣资源，完成三战后首通�
   }
   const final = rewards[0];
   assert.equal(final.chapterComplete, true);
-  assert.deepEqual(final.reward, { qi: 120, herbs: 3, attrPoints: 1 });
+  assert.deepEqual(final.reward, { qi: 120, herbs: 3, attrPoints: 1, stones: 40 });
   assert.equal(hero.adventure.progress.qinglan, 3);
   assert.equal(hero.adventure.clears, 1);
   assert.equal(hero.adventure.wins, 3);
   assert.equal(hero.adventure.attempts, 3);
-  assert.equal(hero.qi, 120);
-  assert.equal(hero.herbs, 3);
-  assert.equal(hero.attrs.free, 1, "首通属性点已发放");
-  assert.equal(hero.attrEarned, Game.attrPointsByRealm(1) + 1);
+  assert.ok(hero.qi >= 165, "三战战利品 45 + 首通灵气 120（若途中遇机缘只会更多）");
+  assert.ok(hero.stones >= 70, "三战灵石 30 + 首通灵石 40");
+  assert.ok(hero.herbs >= 3);
+  assert.ok(hero.attrs.free >= 1, "首通属性点已发放");
+  assert.ok(hero.attrEarned >= Game.attrPointsByRealm(1) + 1);
   assert.equal(final.endingText, ADVENTURE_BY_ID.qinglan.outro);
   assert.equal(hero.journal[0].title, "了结 · 青岚狐影");
   assert.equal(hero.journal[0].type, "adventure");
   assert.equal(Game.getAdventureStatus(hero, "qinglan").completed, true);
-  assert.equal(Game.challengeAdventure(hero, "qinglan", T0).reason, "done");
+  assert.equal(Game.getAdventureStatus(hero, "qinglan").canHunt, true, "已了结的历练地仍可狩猎");
+  const extra = Game.challengeAdventure(hero, "qinglan", T0);
+  assert.equal(extra.ok, true);
+  assert.equal(extra.huntingGround, true);
+  assert.equal(extra.chapterComplete, false, "已了结地点再狩猎不会重复首通");
+  assert.equal(extra.reward, null);
+  assert.equal(hero.adventure.clears, 1);
+  assert.equal(hero.adventure.progress.qinglan, 3);
 });
 
 test("宗门大比：炼气三层起逐擂夺魁，首夺魁得称号与属性点", () => {
@@ -331,7 +341,7 @@ test("宗门大比：炼气三层起逐擂夺魁，首夺魁得称号与属性�
     } else {
       assert.equal(res.tierComplete, true);
       assert.equal(res.newTitle, "外门魁首");
-      assert.deepEqual(res.reward, { qi: 150, herbs: 2, attrPoints: 1 });
+      assert.deepEqual(res.reward, { qi: 150, herbs: 2, attrPoints: 1, stones: 0 });
       assert.equal(res.endingText, SECT_BY_ID.waimen.outro);
     }
   }

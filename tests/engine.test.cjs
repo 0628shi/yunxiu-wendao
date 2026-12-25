@@ -7,8 +7,8 @@ const path = require("node:path");
 const engine = require(path.join(__dirname, "..", "app", "src", "main", "assets", "www", "engine.js"));
 const {
   Game, REALMS, UPGRADES, UPGRADE_KEYS, PILL_KEYS, BREAK_PILLS,
-  TRAVELS, GARDEN_MAX_LEVEL, TURTLE_MAX_LEVEL, JOURNAL_LIMIT,
-  OFFLINE_MIN_SECONDS
+  TRAVELS, GARDEN_MAX_LEVEL, JOURNAL_LIMIT, OFFLINE_MIN_SECONDS,
+  FORMATION_MAX_LEVEL
 } = engine;
 
 const T0 = 1_800_000_000_000;
@@ -26,7 +26,11 @@ test("初始状态：炼气一层、零资源、一篇入门纪事", () => {
   assert.equal(s.taps, 0);
   assert.equal(s.journal.length, 1);
   assert.equal(s.journal[0].title, "初入青岚");
-  assert.deepEqual(s.upgrades, { breathing: 0, array: 0, marrow: 0, turtle: 0 });
+  assert.deepEqual(s.upgrades, { breathing: 0, marrow: 0, turtle: 0, dayan: 0 });
+  assert.deepEqual(s.formation, { level: 0 });
+  assert.equal(s.stones, 0);
+  assert.equal(s.sect.contribution, 0);
+  assert.equal(s.sect.earnedContribution, 0);
   assert.equal(s.garden.plots.length, engine.PLOT_COUNT);
   assert.equal(s.travel.active, null);
   assert.equal(s.pills.qi, 0);
@@ -37,7 +41,9 @@ test("初始状态：炼气一层、零资源、一篇入门纪事", () => {
   close(e.tapQi, 1);
   close(e.qiPerSec, 0.15);
   close(e.tapCultivation, 0.42);
-  close(e.cultivationPerSec, 0.07 + 0.15 * 0.055);
+  close(e.cultivationPerSec, 0.07);
+  close(e.cultivationSpeed, 1);
+  assert.equal(e.offlineCapSeconds, 4 * 3600);
   assert.equal(e.offlineCapSeconds, 4 * 3600);
   close(e.offlineEfficiency, 0.5);
 });
@@ -100,18 +106,20 @@ test("离线：超过 90 秒按 50% 结算，修为止于当前境界上限", ()
   close(under.qi, 0.15 * (OFFLINE_MIN_SECONDS - 1), 1e-9);
 });
 
-test("龟息术：延长闭关上限并提高效率，上限为 19 小时 / 95%", () => {
+test("闭关与修炼速度：闭关固定 4 小时 / 50%，坐忘篇提高的是修炼速度", () => {
   const s = fresh({ realm: 2 });
-  s.upgrades.turtle = TURTLE_MAX_LEVEL;
+  s.upgrades.turtle = UPGRADES.turtle.maxLevel;
   const e = Game.getEffects(s);
-  assert.equal(e.offlineCapSeconds, 19 * 3600);
-  close(e.offlineEfficiency, 0.95);
+  assert.equal(e.offlineCapSeconds, 4 * 3600);
+  close(e.offlineEfficiency, 0.5);
+  const base = fresh({ realm: 2 });
+  close(Game.getCultivationSpeed(s), Game.getCultivationSpeed(base) + UPGRADES.turtle.maxLevel * UPGRADES.turtle.speedPerLevel, 1e-9);
   const away = 30 * 3600 * 1000;
   const result = Game.sync(s, T0 + away);
   assert.equal(result.offline.capped, true);
-  assert.equal(result.offline.appliedSeconds, 19 * 3600);
+  assert.equal(result.offline.appliedSeconds, 4 * 3600);
   assert.equal(result.offline.awaySeconds, 30 * 3600);
-  close(result.offline.qi, e.qiPerSec * 19 * 3600 * 0.95, 1e-5);
+  close(result.offline.qi, e.qiPerSec * 4 * 3600 * 0.5, 1e-5);
   close(s.cultivation, 200, 1e-7);
 });
 
@@ -146,24 +154,32 @@ test("功法：灵气不足不可买，价格随重数增长，境界门禁与�
   assert.equal(Game.buyUpgrade(s, "marrow", T0).ok, true);
   assert.equal(Game.buyUpgrade(s, "turtle", T0).reason, "locked");
   s.realm = 2;
-  s.upgrades.turtle = TURTLE_MAX_LEVEL;
+  s.upgrades.turtle = UPGRADES.turtle.maxLevel;
   assert.equal(Game.getUpgradeCost(s, "turtle"), Infinity);
   assert.equal(Game.buyUpgrade(s, "turtle", T0).reason, "max");
   assert.equal(Game.buyUpgrade(s, "nope", T0).reason, "unknown");
-
+  assert.equal(Game.buyUpgrade(s, "dayan", T0).reason, "locked");
+  s.realm = UPGRADES.dayan.unlockStage;
   const before = Game.getEffects(s);
-  s.qi = 100_000;
-  Game.buyUpgrade(s, "array", T0);
+  s.qi = 1_000_000;
+  assert.equal(Game.buyUpgrade(s, "dayan", T0).ok, true);
   const after = Game.getEffects(s);
-  assert.ok(after.qiPerSec > before.qiPerSec);
-  assert.ok(after.cultivationPerSec > before.cultivationPerSec, "聚灵阵同时提高被动悟道");
+  close(after.qiPerSec, before.qiPerSec, 1e-9, "功法不再改变聚气速度");
+  close(after.cultivationSpeed, before.cultivationSpeed + UPGRADES.dayan.speedPerLevel, 1e-9);
+  close(after.cultivationPerSec, before.cultivationPerSec * after.cultivationSpeed / before.cultivationSpeed, 1e-9);
+  assert.equal(Game.buyUpgrade(s, "array", T0).reason, "unknown", "聚灵阵已从功法移出，成为洞府阵法");
 });
 
-test("功法效果：洗髓经、龟息术与聚气丹加成按说明生效", () => {
+test("功法与丹药：修炼速度按重数线性相加，聚气丹与洗髓丹仍生效", () => {
   const base = fresh();
   const marrow = fresh(); marrow.upgrades.marrow = 10;
-  close(Game.getEffects(marrow).cultivationPerSec, Game.getEffects(base).cultivationPerSec * 1.2, 1e-9);
-  close(Game.getEffects(marrow).tapCultivation, Game.getEffects(base).tapCultivation * 1.2, 1e-9);
+  close(Game.getCultivationSpeed(marrow), 1 + 10 * UPGRADES.marrow.speedPerLevel, 1e-9);
+  const baseEff = Game.getEffects(base);
+  const marrowEff = Game.getEffects(marrow);
+  close(marrowEff.cultivationPerSec, baseEff.cultivationPerSec * (1 + 10 * UPGRADES.marrow.speedPerLevel), 1e-9);
+  close(marrowEff.tapCultivation, baseEff.tapCultivation * (1 + 10 * UPGRADES.marrow.speedPerLevel), 1e-9);
+  close(marrowEff.qiPerSec, baseEff.qiPerSec, 1e-9);
+  close(marrowEff.tapQi, baseEff.tapQi, 1e-9);
   const pill = fresh(); pill.pills.qi = 5;
   close(Game.getEffects(pill).qiPerSec, 0.15 * 1.1, 1e-9);
   close(Game.getEffects(pill).tapQi, 1.1, 1e-9);
@@ -398,7 +414,9 @@ test("云游：见闻依次收录，集满后重游不再重复计数；可按�
 
 test("存档往返：完整保存、坏档可恢复、非法数值会被清洗", () => {
   const s = fresh({ realm: 2, qi: 123.45, herbs: 9 });
-  s.upgrades.array = 3;
+  s.formation.level = 3;
+  s.stones = 77;
+  s.upgrades.breathing = 4;
   s.upgrades.turtle = 2;
   s.pills.qi = 2;
   s.pills.breakthrough.zhuji = 0;
@@ -412,6 +430,8 @@ test("存档往返：完整保存、坏档可恢复、非法数值会被清洗",
   assert.equal(loaded.realm, 2);
   close(loaded.qi, s.qi, 1e-9);
   assert.deepEqual(loaded.upgrades, s.upgrades);
+  assert.deepEqual(loaded.formation, s.formation);
+  assert.equal(loaded.stones, 77);
   assert.deepEqual(loaded.garden.plots, s.garden.plots);
   assert.deepEqual(loaded.travel.active, s.travel.active);
   assert.equal(loaded.journal.length, s.journal.length);
@@ -426,7 +446,8 @@ test("存档往返：完整保存、坏档可恢复、非法数值会被清洗",
 
   const dirty = Game.load(JSON.stringify({
     realm: 999, qi: -50, cultivation: 1e30, herbs: -1, taps: "many",
-    upgrades: { breathing: -3, array: "x", turtle: 999, __proto__: 10, evil: 2 },
+    upgrades: { breathing: -3, array: "x", turtle: 999, dayan: 999, __proto__: 10, evil: 2 },
+    stones: -5,
     garden: { level: 999, plots: [{ plantedAt: 1, readyAt: 0 }, null, { plantedAt: "x", readyAt: 5 }] },
     pills: { qi: -2, insight: 3.9, breakthrough: { zhuji: 4, jiejin: -1 } },
     travel: { active: { id: "shandong", startedAt: 100, endsAt: 50 }, trips: -1, discovered: { shandong: 99 } },
@@ -439,8 +460,11 @@ test("存档往返：完整保存、坏档可恢复、非法数值会被清洗",
   assert.equal(dirty.herbs, 0);
   assert.equal(dirty.taps, 0);
   assert.equal(dirty.upgrades.breathing, 0);
-  assert.equal(dirty.upgrades.array, 0);
-  assert.equal(dirty.upgrades.turtle, TURTLE_MAX_LEVEL);
+  assert.equal(dirty.upgrades.dayan, UPGRADES.dayan.maxLevel);
+  assert.equal(dirty.upgrades.turtle, UPGRADES.turtle.maxLevel);
+  assert.equal(dirty.upgrades.array, undefined);
+  assert.equal(dirty.formation.level, 0);
+  assert.equal(dirty.stones, 0);
   assert.equal(dirty.upgrades.evil, undefined);
   assert.equal(Object.prototype.hasOwnProperty.call(dirty.upgrades, "evil"), false);
   assert.equal(dirty.garden.level, GARDEN_MAX_LEVEL);
@@ -517,5 +541,6 @@ test("节奏护栏：境界门槛逐级拉长，首个破境需二十余秒，�
   assert.ok(Number.isFinite(late.qi) && late.qi >= 0);
 
   assert.equal(Object.keys(UPGRADES).length, 4);
-  assert.deepEqual([...UPGRADE_KEYS], ["breathing", "array", "marrow", "turtle"]);
+  assert.deepEqual([...UPGRADE_KEYS], ["breathing", "marrow", "turtle", "dayan"]);
+  assert.equal(FORMATION_MAX_LEVEL, 9);
 });

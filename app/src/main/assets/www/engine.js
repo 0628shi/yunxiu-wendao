@@ -9,11 +9,19 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
 
-  var VERSION = 3;
+  var VERSION = 4;
   var PLOT_COUNT = 3;
   var GARDEN_MAX_LEVEL = 12;
   var OFFLINE_MIN_SECONDS = 90;
-  var TURTLE_MAX_LEVEL = 15;
+  var CULTIVATION_SPEED_BASE = 1;
+  var OFFLINE_BASE_CAP_SECONDS = 4 * 3600;
+  var OFFLINE_BASE_EFFICIENCY = 0.5;
+  var TRAIN_COOLDOWN_SECONDS = 120;
+  var SEEK_COOLDOWN_SECONDS = 180;
+  var TRAIN_WORTH_SECONDS = 90;
+  var TRAIN_QI_SECONDS = 60;
+  var FORMATION_MAX_LEVEL = 9;
+  var FORMATION_BONUS_PER_TIER = 0.20;
   var JOURNAL_LIMIT = 48;
   var MAX_NUMBER = Number.MAX_SAFE_INTEGER;
 
@@ -44,30 +52,56 @@
   var UPGRADES = {
     breathing: {
       key: "breathing", order: 1, indexLabel: "壹", name: "吐纳诀",
-      baseCost: 12, costGrowth: 1.58, unlockStage: 0, maxLevel: 0,
-      flavor: "一呼一吸，引气归元。",
-      effectLabel: "每次吐纳所得灵气"
-    },
-    array: {
-      key: "array", order: 2, indexLabel: "贰", name: "聚灵阵",
-      baseCost: 20, costGrowth: 1.66, unlockStage: 0, maxLevel: 0,
-      flavor: "引山间地脉，令灵气自行周天。",
-      effectLabel: "灵气自行汇聚"
+      baseCost: 12, costGrowth: 1.58, unlockStage: 0, maxLevel: 30,
+      flavor: "一呼一吸，引气归元；吐纳纯熟，周天自转。",
+      effectLabel: "修炼速度", speedPerLevel: 0.05
     },
     marrow: {
-      key: "marrow", order: 3, indexLabel: "叁", name: "洗髓经",
-      baseCost: 72, costGrowth: 1.82, unlockStage: 1, maxLevel: 0,
-      flavor: "涤荡经脉，令所悟更明。",
-      effectLabel: "修为获取"
+      key: "marrow", order: 2, indexLabel: "贰", name: "洗髓经",
+      baseCost: 72, costGrowth: 1.82, unlockStage: 1, maxLevel: 20,
+      flavor: "涤荡经脉，骨血如新；行功一周，胜似旁人十日。",
+      effectLabel: "修炼速度", speedPerLevel: 0.08
     },
     turtle: {
-      key: "turtle", order: 4, indexLabel: "肆", name: "龟息术",
-      baseCost: 160, costGrowth: 1.86, unlockStage: 2, maxLevel: TURTLE_MAX_LEVEL,
-      flavor: "闭目藏息，虽离山亦可行功。",
-      effectLabel: "闭关所得"
+      key: "turtle", order: 3, indexLabel: "叁", name: "坐忘篇",
+      baseCost: 160, costGrowth: 1.86, unlockStage: 2, maxLevel: 15,
+      flavor: "坐而忘形，心与息俱寂；不知岁月，而修为自长。",
+      effectLabel: "修炼速度", speedPerLevel: 0.12
+    },
+    dayan: {
+      key: "dayan", order: 4, indexLabel: "肆", name: "大衍诀",
+      baseCost: 1800, costGrowth: 1.82, unlockStage: 6, maxLevel: 10,
+      flavor: "大衍之数五十，其用四十有九；一息周流，万象皆入丹田。",
+      effectLabel: "修炼速度", speedPerLevel: 0.18
     }
   };
-  var UPGRADE_KEYS = ["breathing", "array", "marrow", "turtle"];
+  var UPGRADE_KEYS = ["breathing", "marrow", "turtle", "dayan"];
+
+  // 聚灵阵：九阶，每阶修炼速度 +20%。自己布置（灵石原价，需境界）或请阵师代布（1.6 倍价，无境界门槛）。
+  var FORMATION_TIERS = [];
+  (function () {
+    var ownCosts = [80, 220, 560, 1300, 3000, 7000, 16000, 38000, 90000];
+    var hireCosts = [140, 360, 920, 2100, 4900, 11500, 26000, 62000, 150000];
+    var selfRealms = [0, 2, 4, 6, 8, 10, 12, 14, 16];
+    var numerals = ["一", "二", "三", "四", "五", "六", "七", "八", "九"];
+    var flavors = [
+      "引青岚山散灵入庐，方位须以罗盘定准，差一寸便少一分灵气。",
+      "以四象为基，将聚来的散灵理顺周天；自此静坐，呼吸间已有潮声。",
+      "阵纹深入三尺，地脉微动；夜里松针落得慢了，像被什么轻轻托住。",
+      "五行相生，阵成时庐外云雾绕而不散；坐于阵中，寒暑都隔了一层。",
+      "引月华入阵，圆缺有时；修行渐如潮汐，不急不缓而自有力量。",
+      "阵中藏一小周天，山风过境也循阵纹而行；此时方知何为「聚灵」。",
+      "以星河为盖，阵光终夜不灭；凡俗目光已看不见阵纹，只觉此间宜梦。",
+      "阴阳二气于阵心相抱，坐忘一炷香，可抵尘世半日奔忙。",
+      "聚灵阵至此圆满，山间四时、日月潮汐皆入一呼一吸；阵成，而道自近。"
+    ];
+    for (var i = 0; i < 9; i++) {
+      FORMATION_TIERS.push({
+        level: i + 1, name: numerals[i] + "阶聚灵阵", bonus: FORMATION_BONUS_PER_TIER,
+        selfRealm: selfRealms[i], ownCost: ownCosts[i], hireCost: hireCosts[i], flavor: flavors[i]
+      });
+    }
+  })();
 
   var PILL_RECIPES = {
     qi: {
@@ -211,8 +245,8 @@
   // 山外除祟：六卷剧情，每卷三战。数值按「同境界、均衡加点、无词条」的修士校准。
   var ADVENTURES = [
     {
-      id: "qinglan", volume: "卷一", title: "青岚狐影", subtitle: "青岚山外 · 随机遇怪",
-      unlockStage: 1, requires: null, reward: { qi: 120, herbs: 3, attrPoints: 1 },
+      id: "qinglan", volume: "卷一", title: "青岚狐影", subtitle: "青岚山外 · 历练地",
+      unlockStage: 1, requires: null, reward: { qi: 120, herbs: 3, attrPoints: 1, stones: 40 },
       intro: "青岚村近来夜夜失谷。你循着松针上的赤色狐毛入山，却发现这场「狐祟」背后，藏着一场说不出口的饥荒。",
       clearTitle: "狐影散尽",
       outro: "白面狐妖伏在松根下，化作一位白发老妪。她偷灵谷，只为喂养山火中失去双亲的三只小狐。你收起剑，将新收的青元草分了一半给她。次日清晨，庐前多了一篮沾露的野果，狐影再未惊扰村庄。",
@@ -235,8 +269,8 @@
       ]
     },
     {
-      id: "heishui", volume: "卷二", title: "黑水瘟祟", subtitle: "黑水镇 · 随机遇怪",
-      unlockStage: 4, requires: "qinglan", reward: { qi: 900, herbs: 5, attrPoints: 1 },
+      id: "heishui", volume: "卷二", title: "黑水瘟祟", subtitle: "黑水镇 · 历练地",
+      unlockStage: 4, requires: "qinglan", reward: { qi: 900, herbs: 5, attrPoints: 1, stones: 120 },
       intro: "黑水镇的井一夜之间变得漆黑，镇民上吐下泻。你顺着一缕若有若无的腥风，走进了镇外的芦苇荡。",
       clearTitle: "黑水复清",
       outro: "玄水蟒倒下后，泉眼深处浮出一枚被妖气浸黑的镇水石。你以灵气洗去污浊，井水渐渐回清。镇民捧来新蒸的米糕，你只收了一束晒干的青元草。",
@@ -259,8 +293,8 @@
       ]
     },
     {
-      id: "jianzhong", volume: "卷三", title: "落霞剑冢", subtitle: "古战场 · 随机遇怪",
-      unlockStage: 7, requires: "heishui", reward: { qi: 7000, herbs: 8, attrPoints: 1 },
+      id: "jianzhong", volume: "卷三", title: "落霞剑冢", subtitle: "古战场 · 历练地",
+      unlockStage: 7, requires: "heishui", reward: { qi: 7000, herbs: 8, attrPoints: 1, stones: 360 },
       intro: "落霞古渡外有一片无碑的荒丘，传闻每逢雨夜便有金铁交鸣。你踏入剑冢时，百柄断剑同时轻颤，仿佛在等一个持剑的人。",
       clearTitle: "万剑归土",
       outro: "断剑残念在最后一击中崩成漫天星火。你听见一声很轻的叹息，像是一位剑客终于放下了握了千年的剑。荒丘上起了风，百柄断剑齐齐倒伏，剑冢自此安宁。剑柄上缠着一缕金线，被你收入袖中。",
@@ -283,8 +317,8 @@
       ]
     },
     {
-      id: "yunmeng", volume: "卷四", title: "云梦蜃楼", subtitle: "云梦泽 · 随机遇怪",
-      unlockStage: 10, requires: "jianzhong", reward: { qi: 90000, herbs: 12, attrPoints: 1 },
+      id: "yunmeng", volume: "卷四", title: "云梦蜃楼", subtitle: "云梦泽 · 历练地",
+      unlockStage: 10, requires: "jianzhong", reward: { qi: 90000, herbs: 12, attrPoints: 1, stones: 1000 },
       intro: "云梦泽上凭空浮起一座朱楼。往来的舟子说，那楼里有故人，有未竟的愿，也有再回不去的故乡。你知道，那是蜃妖吐出的梦。",
       clearTitle: "一梦醒来",
       outro: "梦貘化作一团柔软的白雾，临散前问你：「梦里的故人，可曾回头看你？」你没有回答。朱楼像被晨风吹散的纸灰，露出泽心真实的月亮。一尾银鲤跃出水面，吐给你一枚带着水光的灵珠。",
@@ -307,8 +341,8 @@
       ]
     },
     {
-      id: "guixu", volume: "卷五", title: "归墟潮妖", subtitle: "归墟海眼 · 随机遇怪",
-      unlockStage: 13, requires: "yunmeng", reward: { qi: 1200000, herbs: 18, attrPoints: 1 },
+      id: "guixu", volume: "卷五", title: "归墟潮妖", subtitle: "归墟海眼 · 历练地",
+      unlockStage: 13, requires: "yunmeng", reward: { qi: 1200000, herbs: 18, attrPoints: 1, stones: 3000 },
       intro: "归墟海眼夜夜潮鸣，沿海渔村连月不敢出船。你立在海崖上，看见黑潮里有一双幽蓝的眼睛，正望着岸上的灯火。",
       clearTitle: "潮退灯明",
       outro: "覆海蛟沉入海眼，黑潮随之退去。它临沉前望了一眼岸上的灯火，那目光竟与被困海中的夜归人无异。你以最后一道灵气为它封住海眼裂隙，渔村沉寂数月的灯火重新亮起。潮声仍在，只是不再令人惊惧。",
@@ -331,8 +365,8 @@
       ]
     },
     {
-      id: "tianmen", volume: "卷六", title: "天门问心", subtitle: "心魔幻境 · 随机遇怪",
-      unlockStage: 16, requires: "guixu", reward: { qi: 12000000, herbs: 25, attrPoints: 1 },
+      id: "tianmen", volume: "卷六", title: "天门问心", subtitle: "心魔幻境 · 历练地",
+      unlockStage: 16, requires: "guixu", reward: { qi: 12000000, herbs: 25, attrPoints: 1, stones: 9000 },
       intro: "元婴圆满之日，你在庐中闭目，却见一道天门横在识海。门内走出三个与你一模一样的人，分别捧着贪念、惧念与不甘。此战无剑，唯有问心。",
       clearTitle: "心门自开",
       outro: "心魔消散时，天门无人自开。门后没有仙乐，也没有长生秘法，只有一条再寻常不过的山路，路边开着今年的第一朵野花。你忽然明白：所谓化神，不过是终于肯与自己同行。回到庐中，炉上的茶还温着。",
@@ -533,6 +567,31 @@
       id: "elder_gourd", name: "长老紫金葫芦", slot: "accessory", rarity: "宗品", glyph: "葫",
       desc: "术法威力 +25%；每回合回复 2% 气血。", flavor: "青岚真人所赠，葫芦里装的不是酒，是一缕化不开的紫气。",
       bonus: { spellPct: 0.25, regenPct: 0.02 }
+    },
+    {
+      id: "sect_crest", name: "青岚宗徽", slot: "accessory", rarity: "宗品", glyph: "徽",
+      desc: "修炼速度 +5%；会心 +2%。", flavor: "外门执事亲手别在你襟前的青岚宗徽，边角已被年月磨得发亮。",
+      bonus: { cultPct: 0.05, critAdd: 0.02 }
+    },
+    {
+      id: "legacy_sword", name: "传功木剑", slot: "weapon", rarity: "宗品", glyph: "剑",
+      desc: "攻击 +8%；术法威力 +15%。", flavor: "一柄桃木讲剑，历代传功长老都用它敲过弟子的手背与经卷。",
+      bonus: { atkPct: 0.08, spellPct: 0.15 }
+    },
+    {
+      id: "spirit_robe", name: "蕴灵道袍", slot: "armor", rarity: "宗品", glyph: "袍",
+      desc: "气血上限 +12%；每回合回复 1%。", flavor: "内门弟子月例之外的一份体面，袖口绣着细细的聚灵纹。",
+      bonus: { hpPct: 0.12, regenPct: 0.01 }
+    },
+    {
+      id: "thunder_seal", name: "紫电印", slot: "accessory", rarity: "宗品", glyph: "印",
+      desc: "会心 +4%；会心伤害 +15%。", flavor: "执法堂旧印，印纽上栖着一只雷纹小兽，触手微麻。",
+      bonus: { critAdd: 0.04, critDmgAdd: 0.15 }
+    },
+    {
+      id: "danxia_gourd", name: "丹霞葫芦", slot: "accessory", rarity: "宗品", glyph: "葫",
+      desc: "灵田每畦多收 1 株；修炼速度 +4%。", flavor: "丹房执事用来装灵种的小葫芦，倒出来的种子总带着淡淡霞光。",
+      bonus: { gardenYieldAdd: 1, cultPct: 0.04 }
     }
   ];
   var TREASURE_BY_ID = {};
@@ -546,6 +605,69 @@
     shouxi: "star_sword_case", zhanglao: "elder_gourd"
   };
   var COMMON_TREASURE_IDS = ["bamboo_charm", "spirit_seal"];
+  var TREASURE_BY_CONTRIBUTION = {
+    sect_crest: 60, legacy_sword: 90, spirit_robe: 110, thunder_seal: 85, danxia_gourd: 75
+  };
+
+  // 山外历练：地点战利品、寻宝底钱、冷却与机缘。
+  var HUNT_LOOT = {
+    qinglan: { stones: 10, qi: 15 },
+    heishui: { stones: 22, qi: 45 },
+    jianzhong: { stones: 60, qi: 150 },
+    yunmeng: { stones: 160, qi: 550 },
+    guixu: { stones: 420, qi: 2000 },
+    tianmen: { stones: 1100, qi: 8000 }
+  };
+  var SEEK_STONES = { qinglan: 15, heishui: 42, jianzhong: 110, yunmeng: 300, guixu: 800, tianmen: 2100 };
+  var FORTUNE_CHANCE = { train: 0.10, seek: 0.16, hunt: 0.07 };
+  var FORTUNES = [
+    {
+      id: "spirit_spring", title: "灵泉洗髓", weight: 30, kind: "cultivation",
+      text: "山壁后有一眼极细的暖泉，泉水映着松影。你掬水洗面，只觉经脉中的郁气随水声散开，丹田里那缕灵气忽然活泛起来。"
+    },
+    {
+      id: "ancient_cache", title: "前人遗宝", weight: 24, kind: "stones",
+      text: "半塌的石龛里压着一只旧布囊，囊口绣的纹样早已辨不清。抖开时，几枚灵石滚落掌心，竟还带着几分干燥的香气。"
+    },
+    {
+      id: "beast_core", title: "兽王内丹", weight: 20, kind: "qi_herbs",
+      text: "溪边浅滩上卧着一具早已冷透的妖兽残骸，腹间一枚内丹仍有微光。你以灵气引之，一股温厚妖力散入四肢，周遭灵草也像被什么催发了一般。"
+    },
+    {
+      id: "lost_manual", title: "洞府遗匣", weight: 12, kind: "treasure",
+      text: "藤蔓垂落处藏着一只没有锁的石匣，匣中并非金银，而是一件旧物。你将它拭净收好，觉得此行像被某位早已远去的人默默照拂了一次。"
+    },
+    {
+      id: "sage_point", title: "散修指点", weight: 6, kind: "attr",
+      text: "山亭里歇脚的老散修接过你的水囊，喝完只随手在你手背点了三下。三下之后，你忽然明白先前练岔的一处关窍——原来根骨也可以这样长进。"
+    },
+    {
+      id: "sect_letter", title: "故人荐书", weight: 14, kind: "contribution",
+      text: "一位下山办事的执事认出了你，笑着递来一封盖了宗门小印的荐书：「顺手替宗门了结一桩小事，记你一功。」"
+    }
+  ];
+
+  // 宗门：弟子品阶（累计贡献 + 大比夺魁数）、任务榜与贡献阁。
+  var SECT_RANKS = [
+    { id: "registered", name: "记名弟子", short: "记名", minContribution: 0, minTitles: 0, desc: "初入青岚，名册末页新添一笔。" },
+    { id: "outer", name: "外门弟子", short: "外门", minContribution: 20, minTitles: 0, desc: "外门名册留名，可登小比，也可接宗门差事。" },
+    { id: "inner", name: "内门弟子", short: "内门", minContribution: 80, minTitles: 1, desc: "内门弟子，演武场上的常客。" },
+    { id: "true", name: "真传弟子", short: "真传", minContribution: 200, minTitles: 2, desc: "得授真传，问剑台上留有名姓。" },
+    { id: "core", name: "亲传弟子", short: "亲传", minContribution: 500, minTitles: 3, desc: "长老亲传，宗门薪火所寄。" }
+  ];
+  var SECT_TASKS = [
+    { id: "patrol", name: "巡山猎妖", desc: "在「山外历练」任一地点猎杀妖兽并获胜 2 次。", type: "hunt", target: 2, reward: { contribution: 18, stones: 8 } },
+    { id: "meditate", name: "静室值守", desc: "在「山外历练」任一地点静修 1 次。", type: "train", target: 1, reward: { contribution: 10 } },
+    { id: "forage", name: "入山寻宝", desc: "在「山外历练」任一地点寻宝 1 次。", type: "seek", target: 1, reward: { contribution: 12 } },
+    { id: "spar", name: "演武陪练", desc: "在宗门大比中获胜 1 场。", type: "spar", target: 1, reward: { contribution: 16, stones: 6 } },
+    { id: "study", name: "参悟功法", desc: "参悟任意功法 1 重。", type: "upgrade", target: 1, reward: { contribution: 12 } }
+  ];
+  var SECT_BATTLE_CONTRIBUTION = 4;
+  var SECT_TITLE_CONTRIBUTION = [20, 45, 80, 150, 300];
+  var FORTUNE_BY_ID = {};
+  FORTUNES.forEach(function (fortune) { FORTUNE_BY_ID[fortune.id] = fortune; });
+  var SECT_TASK_BY_ID = {};
+  SECT_TASKS.forEach(function (task) { SECT_TASK_BY_ID[task.id] = task; });
 
   // 宗门大比：五个层级的擂台，各三位对手；首夺魁可得属性点。
   var SECT_TIERS = [
@@ -769,6 +891,12 @@
     return points;
   }
 
+  function emptySectTasks() {
+    var tasks = {};
+    SECT_TASKS.forEach(function (task) { tasks[task.id] = { active: false, progress: 0 }; });
+    return tasks;
+  }
+
   function createState(now) {
     now = nowMs(now);
     var state = {
@@ -782,7 +910,9 @@
       totalCultivation: 0,
       taps: 0,
       breakthroughs: 0,
-      upgrades: { breathing: 0, array: 0, marrow: 0, turtle: 0 },
+      upgrades: { breathing: 0, marrow: 0, turtle: 0, dayan: 0 },
+      formation: { level: 0 },
+      stones: 0,
       herbs: 0,
       garden: {
         level: 0,
@@ -804,11 +934,13 @@
       traits: { chosen: false, id: null, offered: rollTraitOffers(now) },
       adventure: {
         progress: { qinglan: 0, heishui: 0, jianzhong: 0, yunmeng: 0, guixu: 0, tianmen: 0 },
-        attempts: 0, wins: 0, clears: 0, explorations: 0, flees: 0
+        attempts: 0, wins: 0, clears: 0, explorations: 0, flees: 0,
+        trainings: 0, seeks: 0, fortunes: 0, trainReadyAt: 0, seekReadyAt: 0
       },
       sect: {
         progress: { waimen: 0, neimen: 0, zhenzhuan: 0, shouxi: 0, zhanglao: 0 },
-        attempts: 0, wins: 0, clears: 0
+        attempts: 0, wins: 0, clears: 0,
+        contribution: 0, earnedContribution: 0, tasksCompleted: 0, tasks: emptySectTasks()
       },
       arts: { learned: [], equipped: [] },
       treasures: {
@@ -850,6 +982,16 @@
       var max = UPGRADES[key].maxLevel || 100000;
       state.upgrades[key] = int(up[key], 0, 0, max);
     });
+    // v1.2 及更早：「聚灵阵」还是「贰」卷功法（upgrades.array）。v1.3 起改为洞府阵法，
+    // 旧档已参悟的聚灵阵重数直接迁为聚灵阵阶数（最高九阶），原有投入不会作废。
+    var legacyArray = int(up.array, 0, 0, 100000);
+    var formationRaw = raw.formation && typeof raw.formation === "object" ? raw.formation : {};
+    var formationLevel = int(formationRaw.level, 0, 0, FORMATION_MAX_LEVEL);
+    if (formationRaw.level === undefined && num(raw.version, 0) < 4) {
+      formationLevel = Math.min(FORMATION_MAX_LEVEL, legacyArray);
+    }
+    state.formation.level = formationLevel;
+    state.stones = clamp(num(raw.stones, 0), 0, MAX_NUMBER);
 
     var garden = raw.garden && typeof raw.garden === "object" ? raw.garden : {};
     state.garden.level = int(garden.level, 0, 0, GARDEN_MAX_LEVEL);
@@ -926,6 +1068,11 @@
     state.adventure.clears = int(adventureRaw.clears, 0, 0, ADVENTURES.length);
     state.adventure.explorations = int(adventureRaw.explorations, 0, 0, MAX_NUMBER);
     state.adventure.flees = int(adventureRaw.flees, 0, 0, MAX_NUMBER);
+    state.adventure.trainings = int(adventureRaw.trainings, 0, 0, MAX_NUMBER);
+    state.adventure.seeks = int(adventureRaw.seeks, 0, 0, MAX_NUMBER);
+    state.adventure.fortunes = int(adventureRaw.fortunes, 0, 0, MAX_NUMBER);
+    state.adventure.trainReadyAt = clamp(num(adventureRaw.trainReadyAt, 0), 0, MAX_NUMBER);
+    state.adventure.seekReadyAt = clamp(num(adventureRaw.seekReadyAt, 0), 0, MAX_NUMBER);
 
     var sectRaw = raw.sect && typeof raw.sect === "object" ? raw.sect : {};
     var sectProgress = sectRaw.progress && typeof sectRaw.progress === "object" ? sectRaw.progress : {};
@@ -935,6 +1082,27 @@
     state.sect.attempts = int(sectRaw.attempts, 0, 0, MAX_NUMBER);
     state.sect.wins = int(sectRaw.wins, 0, 0, MAX_NUMBER);
     state.sect.clears = int(sectRaw.clears, 0, 0, SECT_TIERS.length);
+    state.sect.contribution = int(sectRaw.contribution, 0, 0, MAX_NUMBER);
+    var hadEarnedContribution = sectRaw.earnedContribution !== undefined;
+    var earnedContribution = Math.max(state.sect.contribution, int(sectRaw.earnedContribution, state.sect.contribution, 0, MAX_NUMBER));
+    if (!hadEarnedContribution && num(raw.version, 0) < 4) {
+      var legacyEarned = state.sect.wins * SECT_BATTLE_CONTRIBUTION;
+      SECT_TIERS.forEach(function (tier, tierIndex) {
+        if (state.sect.progress[tier.id] >= tier.opponents.length) legacyEarned += SECT_TITLE_CONTRIBUTION[tierIndex] || 0;
+      });
+      earnedContribution = Math.max(earnedContribution, legacyEarned);
+    }
+    state.sect.earnedContribution = earnedContribution;
+    state.sect.tasksCompleted = int(sectRaw.tasksCompleted, 0, 0, MAX_NUMBER);
+    var tasksRaw = sectRaw.tasks && typeof sectRaw.tasks === "object" ? sectRaw.tasks : {};
+    SECT_TASKS.forEach(function (task) {
+      var savedTask = tasksRaw[task.id] && typeof tasksRaw[task.id] === "object" ? tasksRaw[task.id] : {};
+      var active = savedTask.active === true;
+      state.sect.tasks[task.id] = {
+        active: active,
+        progress: active ? int(savedTask.progress, 0, 0, task.target) : 0
+      };
+    });
 
     var artsRaw = raw.arts && typeof raw.arts === "object" ? raw.arts : {};
     var learnedArts = [];
@@ -1034,15 +1202,39 @@
     return TRAIT_BY_ID[state.traits.id] || null;
   }
 
-  // 四卷功法的附加特效：每若干重获得一项战斗/修行效果。
-  function getTechniqueBonuses(state) {
+  // 修炼速度 = 初始 1 + 四卷功法加成 + 聚灵阵加成 + 词条/宝物修为加成。
+  function getTechniqueSpeedBonus(state) {
     var up = state.upgrades || {};
+    var total = 0;
+    UPGRADE_KEYS.forEach(function (key) { total += (up[key] || 0) * UPGRADES[key].speedPerLevel; });
+    return total;
+  }
+
+  function getFormationBonus(state) {
+    var level = clamp(int(state.formation && state.formation.level, 0, 0, FORMATION_MAX_LEVEL), 0, FORMATION_MAX_LEVEL);
+    return level * FORMATION_BONUS_PER_TIER;
+  }
+
+  function getCultivationBreakdown(state) {
+    var trait = getTrait(state);
+    var traitCultPct = trait && trait.bonus && trait.bonus.cultPct ? trait.bonus.cultPct : 0;
+    var treasureCultPct = getTreasureBonuses(state).cultPct;
+    var technique = getTechniqueSpeedBonus(state);
+    var formation = getFormationBonus(state);
     return {
-      breathing: { every: 5, label: "会心", value: Math.floor((up.breathing || 0) / 5) * 0.01 },
-      array: { every: 4, label: "护体", value: Math.floor((up.array || 0) / 4) },
-      marrow: { every: 3, label: "攻击", value: Math.floor((up.marrow || 0) / 3) * 0.02 },
-      turtle: { every: 2, label: "闪避", value: Math.floor((up.turtle || 0) / 2) * 0.01 }
+      base: CULTIVATION_SPEED_BASE,
+      technique: technique,
+      formation: formation,
+      formationLevel: clamp(int(state.formation && state.formation.level, 0, 0, FORMATION_MAX_LEVEL), 0, FORMATION_MAX_LEVEL),
+      trait: traitCultPct,
+      traitName: trait ? trait.name : null,
+      treasure: treasureCultPct,
+      total: CULTIVATION_SPEED_BASE + technique + formation + traitCultPct + treasureCultPct
     };
+  }
+
+  function getCultivationSpeed(state) {
+    return getCultivationBreakdown(state).total;
   }
 
   function getTreasureBonuses(state) {
@@ -1197,27 +1389,18 @@
 
   function getEffects(state) {
     var realm = state.realm;
-    var up = state.upgrades;
     var qiPillMult = 1 + PILL_QI_BONUS * state.pills.qi;
     var insightPillMult = 1 + PILL_INSIGHT_BONUS * state.pills.insight;
-    var marrowMult = 1 + 0.02 * up.marrow;
     var realmQiMult = Math.pow(1.26, realm);
-    var tapQiBase = 1 + 0.65 * up.breathing;
-    var arrayBase = 0.15 + 0.26 * up.array;
-    var tapQi = tapQiBase * realmQiMult * qiPillMult;
-    var qiPerSec = arrayBase * realmQiMult * qiPillMult;
-    var insightBase = (0.07 + 0.02 * realm) * Math.pow(1.115, realm);
-    var trait = getTrait(state);
-    var traitCultPct = trait && trait.bonus && trait.bonus.cultPct ? trait.bonus.cultPct : 0;
     var treasure = getTreasureBonuses(state);
-    var cultPct = traitCultPct + treasure.cultPct;
-    tapQi = tapQi * (1 + treasure.qiPct);
-    qiPerSec = qiPerSec * (1 + treasure.qiPct);
-    var cultivationPerSec = (insightBase + qiPerSec * 0.055) * marrowMult * insightPillMult * (1 + cultPct);
-    var tapCultivation = 0.42 * Math.sqrt(tapQi) * marrowMult * insightPillMult * (1 + cultPct);
-    var turtle = up.turtle;
-    var offlineCapSeconds = (4 + turtle) * 3600;
-    var offlineEfficiency = Math.min(0.95, 0.50 + 0.03 * turtle);
+    var breakdown = getCultivationBreakdown(state);
+    var cultivationSpeed = breakdown.total;
+    // 吐纳与聚气的基数只随境界与丹药增长；修炼速度专门增幅吐纳与静修得到的修为。
+    var tapQi = realmQiMult * qiPillMult * (1 + treasure.qiPct);
+    var qiPerSec = 0.15 * realmQiMult * qiPillMult * (1 + treasure.qiPct);
+    var insightBase = (0.07 + 0.02 * realm) * Math.pow(1.115, realm);
+    var cultivationPerSec = insightBase * insightPillMult * cultivationSpeed;
+    var tapCultivation = 0.42 * Math.sqrt(tapQi) * insightPillMult * cultivationSpeed;
     return {
       tapQi: tapQi,
       qiPerSec: qiPerSec,
@@ -1226,12 +1409,17 @@
       realmQiMult: realmQiMult,
       qiPillMult: qiPillMult,
       insightPillMult: insightPillMult,
-      marrowMult: marrowMult,
-      cultPct: cultPct,
-      traitCultPct: traitCultPct,
+      marrowMult: 1,
+      cultPct: cultivationSpeed - 1,
+      traitCultPct: breakdown.trait,
       qiPct: treasure.qiPct,
-      offlineCapSeconds: offlineCapSeconds,
-      offlineEfficiency: offlineEfficiency
+      cultivationSpeed: cultivationSpeed,
+      speedBreakdown: breakdown,
+      techniqueSpeed: breakdown.technique,
+      formationSpeed: breakdown.formation,
+      treasureCultPct: breakdown.treasure,
+      offlineCapSeconds: OFFLINE_BASE_CAP_SECONDS,
+      offlineEfficiency: OFFLINE_BASE_EFFICIENCY
     };
   }
 
@@ -1386,7 +1574,8 @@
     if (state.qi < info.cost) return { ok: false, reason: "qi", cost: info.cost };
     state.qi -= info.cost;
     state.upgrades[key] += 1;
-    return { ok: true, key: key, cost: info.cost, level: state.upgrades[key], name: def.name };
+    var tasksReady = advanceTasks(state, "upgrade", 1);
+    return { ok: true, key: key, cost: info.cost, level: state.upgrades[key], name: def.name, tasksReady: tasksReady };
   }
 
   function buyGardenUpgrade(state, now) {
@@ -1602,6 +1791,300 @@
     };
   }
 
+  /* ---------- 灵石、聚灵阵、宗门任务与山外机缘 ---------- */
+  function addStones(state, amount) {
+    amount = Math.max(0, Math.floor(Number(amount) || 0));
+    if (!amount) return 0;
+    state.stones = Math.min(MAX_NUMBER, (state.stones || 0) + amount);
+    return amount;
+  }
+
+  function addQiAmount(state, amount) {
+    amount = Math.max(0, Math.floor(Number(amount) || 0));
+    if (!amount) return 0;
+    state.qi = Math.min(MAX_NUMBER, state.qi + amount);
+    state.totalQi = Math.min(MAX_NUMBER, state.totalQi + amount);
+    return amount;
+  }
+
+  function addCultivationAmount(state, amount) {
+    amount = Math.max(0, Number(amount) || 0);
+    if (!amount) return 0;
+    var req = getRequirement(state);
+    var room = isFinite(req) ? Math.max(0, req - state.cultivation) : amount;
+    var gained = Math.min(room, amount);
+    state.cultivation = Math.min(MAX_NUMBER, state.cultivation + gained);
+    state.totalCultivation = Math.min(MAX_NUMBER, state.totalCultivation + gained);
+    return gained;
+  }
+
+  function getFormationStatus(state) {
+    var level = clamp(int(state.formation && state.formation.level, 0, 0, FORMATION_MAX_LEVEL), 0, FORMATION_MAX_LEVEL);
+    return {
+      level: level,
+      maxLevel: FORMATION_MAX_LEVEL,
+      current: level > 0 ? FORMATION_TIERS[level - 1] : null,
+      next: level < FORMATION_MAX_LEVEL ? FORMATION_TIERS[level] : null,
+      bonus: level * FORMATION_BONUS_PER_TIER,
+      maxed: level >= FORMATION_MAX_LEVEL
+    };
+  }
+
+  function buildFormation(state, method, now) {
+    now = nowMs(now);
+    sync(state, now);
+    var info = getFormationStatus(state);
+    if (info.maxed) return { ok: false, reason: "max" };
+    if (method !== "self" && method !== "hire") return { ok: false, reason: "method" };
+    var tier = info.next;
+    var cost = method === "self" ? tier.ownCost : tier.hireCost;
+    if (method === "self" && state.realm < tier.selfRealm) {
+      return { ok: false, reason: "realm", needRealm: tier.selfRealm, cost: cost, tier: tier };
+    }
+    if (state.stones < cost) return { ok: false, reason: "stones", cost: cost, stones: state.stones, tier: tier };
+    state.stones -= cost;
+    state.formation.level = tier.level;
+    var text = method === "self"
+      ? "你按阵图亲自丈量方位、埋下灵石，费了半日功夫，阵成时庐中灵气为之一清。"
+      : "你备好灵石，请了青岚宗的阵师上门。阵师绕庐三匝，拂尘一引，阵纹自行亮起，又交代了几句温养之法。";
+    addJournal(state, "formation", "布阵 · " + tier.name, text + tier.flavor, now, "洞府阵法");
+    return {
+      ok: true, method: method, tier: tier, level: tier.level, name: tier.name,
+      cost: cost, bonus: tier.bonus, speed: getCultivationSpeed(state)
+    };
+  }
+
+  function getSectRank(state) {
+    var earned = state.sect ? state.sect.earnedContribution || 0 : 0;
+    var titles = state.sect ? state.sect.clears || 0 : 0;
+    var index = 0;
+    for (var i = 0; i < SECT_RANKS.length; i++) {
+      if (earned >= SECT_RANKS[i].minContribution && titles >= SECT_RANKS[i].minTitles) index = i;
+    }
+    var current = SECT_RANKS[index];
+    var next = SECT_RANKS[index + 1] || null;
+    return {
+      index: index, id: current.id, name: current.name, short: current.short, desc: current.desc,
+      contribution: state.sect ? state.sect.contribution : 0,
+      earnedContribution: earned, titles: titles, title: getPlayerTitle(state),
+      next: next,
+      needContribution: next ? Math.max(0, next.minContribution - earned) : 0,
+      needTitles: next ? Math.max(0, next.minTitles - titles) : 0
+    };
+  }
+
+  function grantContribution(state, amount) {
+    amount = Math.max(0, Math.floor(Number(amount) || 0));
+    if (!amount) return 0;
+    state.sect.contribution = Math.min(MAX_NUMBER, state.sect.contribution + amount);
+    state.sect.earnedContribution = Math.min(MAX_NUMBER, state.sect.earnedContribution + amount);
+    return amount;
+  }
+
+  function advanceTasks(state, type, count) {
+    if (!state.sect || !state.sect.tasks) return [];
+    count = count === undefined ? 1 : Math.max(1, Math.floor(Number(count) || 1));
+    var newlyReady = [];
+    SECT_TASKS.forEach(function (task) {
+      if (task.type !== type) return;
+      var t = state.sect.tasks[task.id];
+      if (!t || !t.active || t.progress >= task.target) return;
+      t.progress = Math.min(task.target, t.progress + count);
+      if (t.progress >= task.target) newlyReady.push(task);
+    });
+    return newlyReady;
+  }
+
+  function acceptTask(state, id) {
+    var task = SECT_TASK_BY_ID[id];
+    if (!task) return { ok: false, reason: "unknown" };
+    if (!state.sect.tasks[id]) state.sect.tasks[id] = { active: false, progress: 0 };
+    var t = state.sect.tasks[id];
+    if (t.active) return { ok: false, reason: "active", task: task };
+    t.active = true;
+    t.progress = 0;
+    return { ok: true, task: task, progress: 0 };
+  }
+
+  function claimTask(state, id, now) {
+    now = nowMs(now);
+    var task = SECT_TASK_BY_ID[id];
+    if (!task) return { ok: false, reason: "unknown" };
+    var t = state.sect.tasks[id];
+    if (!t || !t.active) return { ok: false, reason: "inactive", task: task };
+    if (t.progress < task.target) return { ok: false, reason: "incomplete", task: task, progress: t.progress };
+    var rankBefore = getSectRank(state).index;
+    var contribution = grantContribution(state, task.reward.contribution || 0);
+    var stones = addStones(state, task.reward.stones || 0);
+    t.active = false;
+    t.progress = 0;
+    state.sect.tasksCompleted += 1;
+    addJournal(state, "task", "交差 · " + task.name, "你把「" + task.name + "」的差事办妥，执事在名册上记下一笔：" +
+      "贡献 +" + contribution + (stones ? "，灵石 +" + stones : "") + "。", now, "宗门任务");
+    var rankAfter = getSectRank(state);
+    return {
+      ok: true, task: task, taskId: task.id, name: task.name,
+      contribution: contribution, stones: stones,
+      rankBefore: rankBefore, rank: rankAfter, rankUp: rankAfter.index > rankBefore ? rankAfter : null
+    };
+  }
+
+  function exchangeTreasure(state, treasureId, now) {
+    now = nowMs(now);
+    var item = TREASURE_BY_ID[treasureId];
+    var cost = TREASURE_BY_CONTRIBUTION[treasureId];
+    if (!item || !cost) return { ok: false, reason: "unknown" };
+    if (state.treasures.owned.indexOf(treasureId) >= 0) return { ok: false, reason: "owned", item: item };
+    if (state.sect.contribution < cost) {
+      return { ok: false, reason: "contribution", cost: cost, contribution: state.sect.contribution, item: item };
+    }
+    state.sect.contribution -= cost;
+    var granted = grantTreasure(state, treasureId);
+    addJournal(state, "exchange", "兑换 · " + item.name,
+      "以宗门贡献 " + cost + " 点，从贡献阁换得「" + item.name + "」。" + item.flavor, now, "宗门贡献阁");
+    return {
+      ok: true, id: treasureId, item: item, name: item.name, cost: cost,
+      contribution: state.sect.contribution, granted: granted
+    };
+  }
+
+  function applyFortune(state, chapterId, fortuneId, now) {
+    now = nowMs(now);
+    var chapter = ADVENTURE_BY_ID[chapterId];
+    var fortune = FORTUNE_BY_ID[fortuneId];
+    if (!chapter || !fortune) return { ok: false, reason: "unknown" };
+    var locIndex = chapter.index || 0;
+    var reward = {};
+    var newTreasures = [];
+    var effects = getEffects(state);
+    var req = getRequirement(state);
+    if (fortune.kind === "cultivation") {
+      var want = isFinite(req) ? Math.max(1, Math.round(req * 0.12)) : 100;
+      reward.cultivation = addCultivationAmount(state, want);
+      reward.qi = addQiAmount(state, Math.round(effects.qiPerSec * 120));
+    } else if (fortune.kind === "stones") {
+      reward.stones = addStones(state, Math.max(1, Math.round(SEEK_STONES[chapter.id] * 2.5)));
+    } else if (fortune.kind === "qi_herbs") {
+      reward.qi = addQiAmount(state, Math.max(1, Math.round(effects.qiPerSec * 240)));
+      reward.herbs = 1 + Math.floor(locIndex / 2);
+      state.herbs = Math.min(MAX_NUMBER, state.herbs + reward.herbs);
+    } else if (fortune.kind === "treasure") {
+      var unowned = COMMON_TREASURE_IDS.filter(function (id) { return state.treasures.owned.indexOf(id) < 0; });
+      if (unowned.length) {
+        var frng = makeRng(hashString("fortune-treasure:" + chapter.id + ":" + state.adventure.fortunes + ":" + now));
+        var granted = grantTreasure(state, unowned[Math.floor(frng() * unowned.length)]);
+        if (granted.ok && granted.newly) newTreasures.push(granted.treasure);
+      } else {
+        reward.stones = addStones(state, Math.max(1, Math.round(SEEK_STONES[chapter.id] * 1.8)));
+      }
+    } else if (fortune.kind === "attr") {
+      reward.attrPoints = grantAttrPoints(state, 1);
+    } else if (fortune.kind === "contribution") {
+      reward.contribution = grantContribution(state, 8 + locIndex * 4);
+    }
+    state.adventure.fortunes += 1;
+    addJournal(state, "fortune", "机缘 · " + fortune.title, fortune.text, now, "山外机缘");
+    return {
+      ok: true, id: fortune.id, title: fortune.title, text: fortune.text, kind: fortune.kind,
+      reward: reward, newTreasures: newTreasures
+    };
+  }
+
+  function rollFortune(state, chapterId, source, seed, now) {
+    var chance = FORTUNE_CHANCE[source] || 0;
+    var rng = makeRng(seed);
+    if (rng() >= chance) return null;
+    var totalWeight = 0;
+    FORTUNES.forEach(function (fortune) { totalWeight += fortune.weight; });
+    var roll = rng() * totalWeight;
+    var chosen = FORTUNES[FORTUNES.length - 1];
+    for (var i = 0; i < FORTUNES.length; i++) {
+      roll -= FORTUNES[i].weight;
+      if (roll < 0) { chosen = FORTUNES[i]; break; }
+    }
+    var applied = applyFortune(state, chapterId, chosen.id, now);
+    if (applied.ok) {
+      applied.chance = chance;
+      applied.source = source;
+    }
+    return applied;
+  }
+
+  function trainAtLocation(state, chapterId, now) {
+    now = nowMs(now);
+    sync(state, now);
+    var status = getAdventureStatus(state, chapterId);
+    if (!status) return { ok: false, reason: "unknown" };
+    if (status.lockedReason) {
+      return { ok: false, reason: status.lockedReason, unlockStage: status.chapter.unlockStage, requires: status.chapter.requires };
+    }
+    if (now < state.adventure.trainReadyAt) {
+      return { ok: false, reason: "cooldown", readyAt: state.adventure.trainReadyAt, remainingMs: state.adventure.trainReadyAt - now };
+    }
+    var chapter = status.chapter;
+    state.adventure.trainings += 1;
+    state.adventure.trainReadyAt = now + TRAIN_COOLDOWN_SECONDS * 1000;
+    var effects = getEffects(state);
+    var locationMult = 1 + (chapter.index || 0) * 0.12;
+    var cultivation = addCultivationAmount(state, Math.round(effects.cultivationPerSec * TRAIN_WORTH_SECONDS * locationMult));
+    var qi = addQiAmount(state, Math.round(effects.qiPerSec * TRAIN_QI_SECONDS));
+    var fortune = rollFortune(state, chapter.id, "train",
+      hashString("fortune:train:" + chapter.id + ":" + state.adventure.trainings + ":" + now), now);
+    var tasksReady = advanceTasks(state, "train", 1);
+    return {
+      ok: true, mode: "train", chapter: chapter, chapterId: chapter.id, chapterName: chapter.title,
+      cultivation: cultivation, qi: qi, locationMult: locationMult, fortune: fortune,
+      tasksReady: tasksReady, cooldownUntil: state.adventure.trainReadyAt,
+      cooldownSeconds: TRAIN_COOLDOWN_SECONDS
+    };
+  }
+
+  function seekAtLocation(state, chapterId, now) {
+    now = nowMs(now);
+    sync(state, now);
+    var status = getAdventureStatus(state, chapterId);
+    if (!status) return { ok: false, reason: "unknown" };
+    if (status.lockedReason) {
+      return { ok: false, reason: status.lockedReason, unlockStage: status.chapter.unlockStage, requires: status.chapter.requires };
+    }
+    if (now < state.adventure.seekReadyAt) {
+      return { ok: false, reason: "cooldown", readyAt: state.adventure.seekReadyAt, remainingMs: state.adventure.seekReadyAt - now };
+    }
+    var chapter = status.chapter;
+    state.adventure.seeks += 1;
+    state.adventure.seekReadyAt = now + SEEK_COOLDOWN_SECONDS * 1000;
+    var effects = getEffects(state);
+    var rng = makeRng(hashString("seek:" + chapter.id + ":" + state.adventure.seeks + ":" + now));
+    var stones = addStones(state, Math.max(1, Math.round(SEEK_STONES[chapter.id] * (0.65 + rng() * 0.9))));
+    var qi = 0;
+    var herbs = 0;
+    var newTreasures = [];
+    var bonusRoll = rng();
+    if (bonusRoll < 0.10) {
+      var unowned = COMMON_TREASURE_IDS.filter(function (id) { return state.treasures.owned.indexOf(id) < 0; });
+      if (unowned.length) {
+        var granted = grantTreasure(state, unowned[Math.floor(rng() * unowned.length)]);
+        if (granted.ok && granted.newly) newTreasures.push(granted.treasure);
+      } else {
+        herbs = 1 + Math.floor((chapter.index || 0) / 2);
+        state.herbs = Math.min(MAX_NUMBER, state.herbs + herbs);
+      }
+    } else if (bonusRoll < 0.32) {
+      herbs = 1 + Math.floor((chapter.index || 0) / 2) + (rng() < 0.4 ? 1 : 0);
+      state.herbs = Math.min(MAX_NUMBER, state.herbs + herbs);
+    } else if (bonusRoll < 0.50) {
+      qi = addQiAmount(state, Math.max(1, Math.round(effects.qiPerSec * 60 * (1 + (chapter.index || 0) * 0.5))));
+    }
+    var fortune = rollFortune(state, chapter.id, "seek",
+      hashString("fortune:seek:" + chapter.id + ":" + state.adventure.seeks + ":" + now), now);
+    var tasksReady = advanceTasks(state, "seek", 1);
+    return {
+      ok: true, mode: "seek", chapter: chapter, chapterId: chapter.id, chapterName: chapter.title,
+      stones: stones, qi: qi, herbs: herbs, newTreasures: newTreasures, fortune: fortune,
+      tasksReady: tasksReady, cooldownUntil: state.adventure.seekReadyAt, cooldownSeconds: SEEK_COOLDOWN_SECONDS
+    };
+  }
+
   /* ---------- 角色属性、词条与战斗 ---------- */
   function getCombatStats(state) {
     var trait = getTrait(state);
@@ -1612,23 +2095,21 @@
       sense: state.attrs.sense + (bonus.sense || 0),
       agility: state.attrs.agility + (bonus.agility || 0)
     };
-    var technique = getTechniqueBonuses(state);
     var treasure = getTreasureBonuses(state);
-    var atkPct = (bonus.atkPct || 0) + technique.marrow.value + treasure.atkPct;
+    var atkPct = (bonus.atkPct || 0) + treasure.atkPct;
     var hpPct = (bonus.hpPct || 0) + treasure.hpPct;
     return {
       attrs: attrs,
       maxHp: Math.round((90 + attrs.physique * 14 + state.realm * 22) * (1 + hpPct)),
       attack: Math.round((12 + attrs.spirit * 3 + state.realm * 7) * (1 + atkPct)),
-      defense: Math.round(3 + attrs.physique * 0.8 + state.realm * 1.5 + technique.array.value + treasure.defenseFlat),
-      critChance: clamp(0.05 + attrs.sense * 0.006 + (bonus.critAdd || 0) + technique.breathing.value + treasure.critAdd, 0, 0.5),
+      defense: Math.round(3 + attrs.physique * 0.8 + state.realm * 1.5 + treasure.defenseFlat),
+      critChance: clamp(0.05 + attrs.sense * 0.006 + (bonus.critAdd || 0) + treasure.critAdd, 0, 0.5),
       critMult: 1.5 + (bonus.critDamageAdd || 0) + treasure.critDmgAdd,
-      dodge: clamp(attrs.agility * 0.005 + (bonus.dodgeAdd || 0) + technique.turtle.value + treasure.dodgeAdd, 0, 0.35),
+      dodge: clamp(attrs.agility * 0.005 + (bonus.dodgeAdd || 0) + treasure.dodgeAdd, 0, 0.35),
       spellPct: treasure.spellPct,
       regenPct: treasure.regenPct,
       atkPct: atkPct,
       hpPct: hpPct,
-      technique: technique,
       treasure: treasure,
       traitId: trait ? trait.id : null
     };
@@ -1697,6 +2178,8 @@
       lockedReason: lockedReason,
       completed: completed,
       canChallenge: !lockedReason && !completed,
+      canHunt: !lockedReason,
+      huntingGround: completed,
       nextIsBoss: !completed && progress === total - 1
     };
   }
@@ -1887,7 +2370,7 @@
   }
 
   function applyBattleReward(state, reward) {
-    var applied = { qi: 0, herbs: 0, attrPoints: 0 };
+    var applied = { qi: 0, herbs: 0, attrPoints: 0, stones: 0 };
     if (!reward) return applied;
     if (reward.qi > 0) {
       applied.qi = reward.qi;
@@ -1900,6 +2383,9 @@
     }
     if (reward.attrPoints > 0) {
       applied.attrPoints = grantAttrPoints(state, reward.attrPoints);
+    }
+    if (reward.stones > 0) {
+      applied.stones = addStones(state, reward.stones);
     }
     return applied;
   }
@@ -1923,19 +2409,19 @@
     return granted;
   }
 
-  // 山外除祟「探寻」：前两胜对应的探寻随机遇到本卷野生妖物；第三胜必遇守关者。
+  // 「猎杀妖兽」探寻：前两胜随机遇本卷野生妖物，第三胜必遇守关者。
+  // 已了结的历练地仍可继续狩猎（只随机遇野生妖物），但不再推进剧情/重复发首通奖励。
   function exploreAdventure(state, chapterId, now) {
     now = nowMs(now);
     sync(state, now);
     var status = getAdventureStatus(state, chapterId);
     if (!status) return { ok: false, reason: "unknown" };
-    if (status.completed) return { ok: false, reason: "done" };
     if (status.lockedReason) {
       return { ok: false, reason: status.lockedReason, unlockStage: status.chapter.unlockStage, requires: status.chapter.requires };
     }
     var chapter = status.chapter;
     state.adventure.explorations += 1;
-    var isBoss = status.progress === status.total - 1;
+    var isBoss = !status.completed && status.progress === status.total - 1;
     var encounter;
     if (isBoss) {
       encounter = getAdventureBoss(chapter);
@@ -1953,6 +2439,7 @@
       progress: status.progress,
       total: status.total,
       boss: isBoss,
+      huntingGround: status.completed,
       encounter: encounter,
       enemy: enemyView(encounter),
       player: getCombatStats(state),
@@ -1975,13 +2462,13 @@
     sync(state, now);
     var status = getAdventureStatus(state, chapterId);
     if (!status) return { ok: false, reason: "unknown" };
-    if (status.completed) return { ok: false, reason: "done" };
     if (status.lockedReason) {
       return { ok: false, reason: status.lockedReason, unlockStage: status.chapter.unlockStage, requires: status.chapter.requires };
     }
     var chapter = status.chapter;
     var index = status.progress;
-    var isBoss = index === status.total - 1;
+    var huntingGround = status.completed;
+    var isBoss = !huntingGround && index === status.total - 1;
     var allowed = isBoss ? [getAdventureBoss(chapter)] : getWildPool(chapter);
     var encounter = null;
     for (var i = 0; i < allowed.length; i++) {
@@ -2005,8 +2492,12 @@
       enemy: enemyView(encounter),
       arts: arts,
       boss: isBoss,
+      huntingGround: huntingGround,
       chapterComplete: false,
       reward: null,
+      huntLoot: null,
+      fortune: null,
+      tasksReady: [],
       newArts: [],
       newTreasures: [],
       endingText: encounter.victory,
@@ -2014,13 +2505,28 @@
     }, combat);
     if (combat.win) {
       state.adventure.wins += 1;
-      state.adventure.progress[chapter.id] = index + 1;
-      result.progress = index + 1;
+      var loot = HUNT_LOOT[chapter.id] || { stones: 0, qi: 0 };
+      result.huntLoot = {
+        stones: addStones(state, loot.stones || 0),
+        qi: addQiAmount(state, loot.qi || 0)
+      };
+      if (!huntingGround) {
+        state.adventure.progress[chapter.id] = index + 1;
+        result.progress = index + 1;
+      }
       if (isBoss) {
         state.adventure.clears += 1;
         result.chapterComplete = true;
         result.reward = applyBattleReward(state, chapter.reward);
         result.endingText = chapter.outro;
+      } else {
+        var dropped = maybeDropCommonTreasure(state, hashString("drop:" + chapter.id + ":" + encounter.name + ":" + state.adventure.attempts));
+        if (dropped && dropped.newly) result.newTreasures.push(dropped.treasure);
+      }
+      // 机缘先落笔；若恰逢守关首通，随后「了结」纪事仍排在最前。
+      result.fortune = rollFortune(state, chapter.id, "hunt",
+        hashString("fortune:hunt:" + chapter.id + ":" + encounter.name + ":" + state.adventure.attempts), now);
+      if (isBoss) {
         result.newArts = syncLearnedArts(state, now, true);
         var treasureId = TREASURE_BY_CHAPTER[chapter.id];
         if (treasureId) {
@@ -2028,10 +2534,11 @@
           if (granted.newly) result.newTreasures.push(granted.treasure);
         }
         addJournal(state, "adventure", "了结 · " + chapter.title, chapter.outro, now, "山外除祟");
-      } else {
-        var dropped = maybeDropCommonTreasure(state, hashString("drop:" + chapter.id + ":" + encounter.name + ":" + state.adventure.attempts));
-        if (dropped && dropped.newly) result.newTreasures.push(dropped.treasure);
       }
+      if (result.fortune && result.fortune.newTreasures && result.fortune.newTreasures.length) {
+        result.fortune.newTreasures.forEach(function (item) { result.newTreasures.push(item); });
+      }
+      result.tasksReady = advanceTasks(state, "hunt", 1);
     }
     result.lost = !combat.win;
     result.playerHp = combat.playerHp;
@@ -2079,17 +2586,22 @@
       tierComplete: false,
       reward: null,
       newTreasures: [],
+      contributionEarned: 0,
+      titleContribution: 0,
+      tasksReady: [],
       endingText: opponent.victory,
       progress: state.sect.progress[tier.id]
     }, combat);
     if (combat.win) {
       state.sect.wins += 1;
+      result.contributionEarned = grantContribution(state, SECT_BATTLE_CONTRIBUTION);
       state.sect.progress[tier.id] = index + 1;
       result.progress = index + 1;
       if (index === tier.opponents.length - 1) {
         state.sect.clears += 1;
         result.tierComplete = true;
         result.reward = applyBattleReward(state, tier.reward);
+        result.titleContribution = grantContribution(state, SECT_TITLE_CONTRIBUTION[tier.index] || 0);
         result.endingText = tier.outro;
         result.newTitle = tier.title;
         var treasureId = TREASURE_BY_SECT[tier.id];
@@ -2099,6 +2611,7 @@
         }
         addJournal(state, "sect", "夺魁 · " + tier.title, tier.outro, now, "宗门大比");
       }
+      result.tasksReady = advanceTasks(state, "spar", 1);
     }
     result.lost = !combat.win;
     result.playerHp = combat.playerHp;
@@ -2126,9 +2639,21 @@
       attrFree: state.attrs.free,
       explorations: state.adventure.explorations,
       flees: state.adventure.flees,
+      trainings: state.adventure.trainings,
+      seeks: state.adventure.seeks,
+      fortunes: state.adventure.fortunes,
       artsLearned: state.arts.learned.length,
       treasuresOwned: state.treasures.owned.length,
-      equippedArts: state.arts.equipped.length
+      equippedArts: state.arts.equipped.length,
+      stones: state.stones,
+      formationLevel: state.formation.level,
+      formationBonus: getFormationBonus(state),
+      cultivationSpeed: getCultivationSpeed(state),
+      contribution: state.sect.contribution,
+      earnedContribution: state.sect.earnedContribution,
+      sectRank: getSectRank(state).name,
+      sectRankShort: getSectRank(state).short,
+      tasksCompleted: state.sect.tasksCompleted
     };
   }
 
@@ -2142,7 +2667,12 @@
     getRequirement: getRequirement,
     getUpgradeCost: getUpgradeCost,
     getUpgradeInfo: getUpgradeInfo,
-    getTechniqueBonuses: getTechniqueBonuses,
+    getTechniqueSpeedBonus: getTechniqueSpeedBonus,
+    getCultivationSpeed: getCultivationSpeed,
+    getCultivationBreakdown: getCultivationBreakdown,
+    getFormationStatus: getFormationStatus,
+    buildFormation: buildFormation,
+    getFormationBonus: getFormationBonus,
     getTreasureBonuses: getTreasureBonuses,
     getGardenStats: getGardenStats,
     getPillCost: getPillCost,
@@ -2162,6 +2692,16 @@
     getAdventureStatus: getAdventureStatus,
     getSectStatus: getSectStatus,
     getWildPool: getWildPool,
+    trainAtLocation: trainAtLocation,
+    seekAtLocation: seekAtLocation,
+    applyFortune: applyFortune,
+    rollFortune: rollFortune,
+    getSectRank: getSectRank,
+    acceptTask: acceptTask,
+    claimTask: claimTask,
+    advanceTasks: advanceTasks,
+    exchangeTreasure: exchangeTreasure,
+    grantContribution: grantContribution,
     exploreAdventure: exploreAdventure,
     fightAdventureEncounter: fightAdventureEncounter,
     fleeAdventure: fleeAdventure,
@@ -2194,6 +2734,16 @@
     REALMS: REALMS,
     UPGRADES: UPGRADES,
     UPGRADE_KEYS: UPGRADE_KEYS,
+    FORMATION_TIERS: FORMATION_TIERS,
+    FORMATION_MAX_LEVEL: FORMATION_MAX_LEVEL,
+    FORMATION_BONUS_PER_TIER: FORMATION_BONUS_PER_TIER,
+    CULTIVATION_SPEED_BASE: CULTIVATION_SPEED_BASE,
+    TRAIN_COOLDOWN_SECONDS: TRAIN_COOLDOWN_SECONDS,
+    SEEK_COOLDOWN_SECONDS: SEEK_COOLDOWN_SECONDS,
+    TRAIN_WORTH_SECONDS: TRAIN_WORTH_SECONDS,
+    TRAIN_QI_SECONDS: TRAIN_QI_SECONDS,
+    OFFLINE_BASE_CAP_SECONDS: OFFLINE_BASE_CAP_SECONDS,
+    OFFLINE_BASE_EFFICIENCY: OFFLINE_BASE_EFFICIENCY,
     PILL_RECIPES: PILL_RECIPES,
     PILL_KEYS: PILL_KEYS,
     PILL_QI_BONUS: PILL_QI_BONUS,
@@ -2224,10 +2774,18 @@
     TREASURE_BY_CHAPTER: TREASURE_BY_CHAPTER,
     TREASURE_BY_SECT: TREASURE_BY_SECT,
     COMMON_TREASURE_IDS: COMMON_TREASURE_IDS,
+    TREASURE_BY_CONTRIBUTION: TREASURE_BY_CONTRIBUTION,
+    HUNT_LOOT: HUNT_LOOT,
+    SEEK_STONES: SEEK_STONES,
+    FORTUNE_CHANCE: FORTUNE_CHANCE,
+    FORTUNES: FORTUNES,
+    SECT_RANKS: SECT_RANKS,
+    SECT_TASKS: SECT_TASKS,
+    SECT_BATTLE_CONTRIBUTION: SECT_BATTLE_CONTRIBUTION,
+    SECT_TITLE_CONTRIBUTION: SECT_TITLE_CONTRIBUTION,
     PLOT_COUNT: PLOT_COUNT,
     GARDEN_MAX_LEVEL: GARDEN_MAX_LEVEL,
     OFFLINE_MIN_SECONDS: OFFLINE_MIN_SECONDS,
-    TURTLE_MAX_LEVEL: TURTLE_MAX_LEVEL,
     JOURNAL_LIMIT: JOURNAL_LIMIT,
     Game: Game
   };

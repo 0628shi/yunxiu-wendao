@@ -9,7 +9,7 @@ const {
   Game, REALMS, ADVENTURES, ADVENTURE_BY_ID, ADVENTURE_WILDS, SECT_TIERS,
   ARTS, ART_BY_ID, ART_SLOTS, ART_BY_CHAPTER,
   TREASURES, TREASURE_BY_ID, TREASURE_SLOT_KEYS, TREASURE_SLOT_LABELS, TREASURE_BY_CHAPTER, TREASURE_BY_SECT,
-  COMMON_TREASURE_IDS, ATTR_KEYS, UPGRADE_KEYS
+  COMMON_TREASURE_IDS, ATTR_KEYS, UPGRADE_KEYS, TREASURE_BY_CONTRIBUTION
 } = engine;
 
 const T0 = 1_800_000_000_000;
@@ -33,7 +33,7 @@ function wildNames(chapterId) {
   return Game.getWildPool(ADVENTURE_BY_ID[chapterId]).map((e) => e.name);
 }
 
-test("内容完整性：七门术法、十三件宝物、六卷野生遭遇", () => {
+test("内容完整性：七门术法、十八件宝物、六卷野生遭遇", () => {
   assert.equal(ARTS.length, 7);
   assert.equal(ART_SLOTS, 2);
   assert.equal(new Set(ARTS.map((a) => a.id)).size, ARTS.length);
@@ -55,7 +55,7 @@ test("内容完整性：七门术法、十三件宝物、六卷野生遭遇", ()
   assert.equal(new Set(ARTS.map((a) => a.effect.kind)).size, kinds.length, "五种术法效果都应有实例");
 
   const allowBonuses = ["atkPct", "hpPct", "defenseFlat", "critAdd", "critDmgAdd", "dodgeAdd", "qiPct", "cultPct", "gardenYieldAdd", "spellPct", "regenPct"];
-  assert.equal(TREASURES.length, 13);
+  assert.equal(TREASURES.length, 18);
   assert.equal(new Set(TREASURES.map((t) => t.id)).size, TREASURES.length);
   for (const slot of TREASURE_SLOT_KEYS) assert.ok(TREASURE_SLOT_LABELS[slot]);
   for (const item of TREASURES) {
@@ -89,8 +89,17 @@ test("内容完整性：七门术法、十三件宝物、六卷野生遭遇", ()
     const tid = TREASURE_BY_SECT[tier.id];
     assert.ok(tid && TREASURE_BY_ID[tid], tier.id + " 应有夺魁宝物");
   }
-  const sources = new Set(Object.values(TREASURE_BY_CHAPTER).concat(Object.values(TREASURE_BY_SECT), COMMON_TREASURE_IDS));
-  assert.equal(sources.size, TREASURES.length, "每件宝物都应有来源（首通、夺魁或凡品掉落）");
+  assert.equal(Object.keys(TREASURE_BY_CONTRIBUTION).length, 5, "贡献阁应有五件独有宝物");
+  for (const [id, price] of Object.entries(TREASURE_BY_CONTRIBUTION)) {
+    assert.ok(TREASURE_BY_ID[id] && price > 0);
+    assert.equal(TREASURE_BY_ID[id].common, undefined, "贡献阁宝物不参与随机掉落");
+  }
+  const sources = new Set(Object.values(TREASURE_BY_CHAPTER).concat(Object.values(TREASURE_BY_SECT), COMMON_TREASURE_IDS, Object.keys(TREASURE_BY_CONTRIBUTION)));
+  assert.equal(sources.size, TREASURES.length, "每件宝物都应有来源（首通、夺魁、贡献阁或凡品掉落）");
+  for (const chapter of ADVENTURES) {
+    assert.ok(chapter.reward.stones > 0, chapter.id + " 首通应奖励灵石");
+    assert.ok(engine.HUNT_LOOT[chapter.id].stones > 0 && engine.SEEK_STONES[chapter.id] > 0);
+  }
 });
 
 test("随机遇怪：前两次只从野生池随机，第三次必遇守关者", () => {
@@ -123,13 +132,18 @@ test("随机遇怪：前两次只从野生池随机，第三次必遇守关者",
   assert.equal(boss.encounter.name, ADVENTURE_BY_ID.qinglan.encounters[2].name);
   assert.equal(s.adventure.attempts, 0);
   s.adventure.progress.qinglan = 3;
-  assert.equal(Game.exploreAdventure(s, "qinglan", T0 + 9001).reason, "done");
+  const huntingGround = Game.exploreAdventure(s, "qinglan", T0 + 9001);
+  assert.equal(huntingGround.ok, true, "已了结的历练地仍可猎杀妖兽");
+  assert.equal(huntingGround.huntingGround, true);
+  assert.equal(huntingGround.boss, false, "已了结地点再狩猎只遇野生妖物");
+  assert.ok(pool.includes(huntingGround.encounter.name));
+  assert.equal(s.adventure.attempts, 0, "仅遇怪不出手仍不计尝试");
 
   const low = makeHero(1, "swordbone");
   const locked = Game.exploreAdventure(low, "heishui", T0);
   assert.equal(locked.reason, "realm");
   assert.equal(locked.unlockStage, ADVENTURE_BY_ID.heishui.unlockStage);
-  assert.equal(s.adventure.explorations, 25, "被境界拦下不应增加探寻次数");
+  assert.equal(s.adventure.explorations, 26, "被境界拦下不应增加探寻次数");
   const realmFour = makeHero(4, "swordbone");
   assert.equal(Game.exploreAdventure(realmFour, "heishui", T0).reason, "previous", "需先了结前一卷");
   assert.equal(Game.exploreAdventure(realmFour, "nope", T0).reason, "unknown");
@@ -288,41 +302,55 @@ test("术法领悟与装配：破境/首通自动习得，只自动填充两个�
   assert.deepEqual(Game.getEquippedArts(s).map((a) => a.id), ["spring_heal", "tortoise_guard"]);
 });
 
-test("功法附加特效：每若干重叠会心/护体/攻击/闪避，并进入斗法面板", () => {
+test("修炼速度：初始为 1，四卷功法线性相加，聚灵阵与词条/宝物同入总速度", () => {
   const s = Game.createState(T0);
-  s.realm = 5;
+  s.realm = 6;
   s.attrs = { free: 0, physique: 4, spirit: 5, sense: 3, agility: 2 };
-  s.attrEarned = Game.attrPointsByRealm(5);
-  const base = Game.getCombatStats(s);
-  assert.deepEqual(Game.getTechniqueBonuses(s), {
-    breathing: { every: 5, label: "会心", value: 0 },
-    array: { every: 4, label: "护体", value: 0 },
-    marrow: { every: 3, label: "攻击", value: 0 },
-    turtle: { every: 2, label: "闪避", value: 0 }
-  });
-  s.upgrades = { breathing: 4, array: 3, marrow: 2, turtle: 1 };
-  assert.deepEqual(Object.values(Game.getTechniqueBonuses(s)).map((b) => b.value), [0, 0, 0, 0], "未到下一档不应提前生效");
-  s.upgrades = { breathing: 10, array: 8, marrow: 6, turtle: 4 };
-  const ms = Game.getTechniqueBonuses(s);
-  assert.equal(ms.breathing.value, 0.02);
-  assert.equal(ms.array.value, 2);
-  assert.equal(ms.marrow.value, 0.04);
-  assert.equal(ms.turtle.value, 0.02);
-  const cur = Game.getCombatStats(s);
-  assert.equal(cur.maxHp, base.maxHp, "功法附加特效不直接增加气血");
-  assert.equal(cur.attack, Math.round((12 + 5 * 3 + 5 * 7) * 1.04));
-  assert.equal(cur.defense, base.defense + 2);
-  close(cur.critChance, base.critChance + 0.02);
-  close(cur.dodge, base.dodge + 0.02);
-  close(cur.atkPct - base.atkPct, 0.04);
+  s.attrEarned = Game.attrPointsByRealm(6);
+  assert.equal(Game.getCultivationSpeed(s), 1, "初始修炼速度为 1");
+  const baseEffects = Game.getEffects(s);
+  close(baseEffects.cultivationSpeed, 1);
+  close(baseEffects.cultivationPerSec, (0.07 + 0.02 * 6) * Math.pow(1.115, 6), 1e-9);
+  const baseCombat = Game.getCombatStats(s);
 
-  const capped = Game.createState(T0);
-  capped.realm = 5;
-  capped.attrs = { free: 0, physique: 0, spirit: 0, sense: 200, agility: 200 };
-  capped.upgrades = { breathing: 500, array: 0, marrow: 0, turtle: 500 };
-  const c = Game.getCombatStats(capped);
-  assert.equal(c.critChance, 0.5, "会心率仍受 50% 上限约束");
-  assert.equal(c.dodge, 0.35, "闪避仍受 35% 上限约束");
+  s.upgrades = { breathing: 3, marrow: 2, turtle: 1, dayan: 1 };
+  const technique = 3 * 0.05 + 2 * 0.08 + 1 * 0.12 + 1 * 0.18;
+  close(Game.getTechniqueSpeedBonus(s), technique);
+  close(Game.getCultivationSpeed(s), 1 + technique);
+  const bd = Game.getCultivationBreakdown(s);
+  assert.deepEqual({ base: bd.base, technique: bd.technique, formation: bd.formation, trait: bd.trait, treasure: bd.treasure },
+    { base: 1, technique, formation: 0, trait: 0, treasure: 0 });
+  let eff = Game.getEffects(s);
+  close(eff.cultivationSpeed, 1 + technique);
+  close(eff.cultivationPerSec, baseEffects.cultivationPerSec * (1 + technique), 1e-9);
+  close(eff.tapCultivation, baseEffects.tapCultivation * (1 + technique), 1e-9);
+  // 功法只管修炼速度：不再增加攻击、护体、会心、闪避，也不增加聚气。
+  assert.deepEqual(Game.getCombatStats(s), baseCombat, "功法不再附带战斗面板效果");
+  close(eff.qiPerSec, baseEffects.qiPerSec, 1e-9);
+  close(eff.tapQi, baseEffects.tapQi, 1e-9);
+  assert.equal(eff.offlineCapSeconds, 4 * 3600);
+  close(eff.offlineEfficiency, 0.5);
+
+  s.formation.level = 3;
+  close(Game.getFormationBonus(s), 0.6);
+  close(Game.getCultivationSpeed(s), 1 + technique + 0.6);
+  s.traits.chosen = true;
+  s.traits.id = "qingjing";
+  close(Game.getCultivationSpeed(s), 1 + technique + 0.6 + 0.05);
+  s.treasures.owned = ["sect_crest"];
+  s.treasures.equipped.accessory = "sect_crest";
+  const total = 1 + technique + 0.6 + 0.05 + 0.05;
+  close(Game.getCultivationSpeed(s), total);
+  eff = Game.getEffects(s);
+  close(eff.cultivationSpeed, total);
+  close(eff.cultivationPerSec, baseEffects.cultivationPerSec * total, 1e-9);
+  close(eff.tapCultivation, baseEffects.tapCultivation * total, 1e-9);
+  // 宝物若只给聚气/会心/田产，则不会改变修炼速度。
+  s.treasures.equipped.accessory = null;
+  s.treasures.owned = ["spirit_seal"];
+  s.treasures.equipped.accessory = "spirit_seal";
+  close(Game.getCultivationSpeed(s), 1 + technique + 0.6 + 0.05, 1e-9);
+  close(Game.getEffects(s).qiPerSec, baseEffects.qiPerSec * 1.03, 1e-9);
 });
 
 test("宝物：三类佩位、同类替换、卸下与各类效果折算", () => {
@@ -473,9 +501,9 @@ test("术法斗法：七门术法自动触发并留下实录，术法威力与�
   assert.equal(dmgLine.damage, 100, "回复后气血回到上限，第二回合伤害仍为 100");
 });
 
-test("旧档迁移与清洗：v1.1 存档自动补学术法，宝物缺省为空；异常字段被清洗", () => {
+test("旧档迁移：v1.2 存档补学术法、聚灵阵转入洞府，灵石/贡献/任务取默认；异常字段被清洗", () => {
   const old = Game.createState(T0);
-  old.version = 2;
+  old.version = 3;
   old.traits.chosen = true;
   old.traits.id = "swordbone";
   old.realm = 2;
@@ -483,15 +511,22 @@ test("旧档迁移与清洗：v1.1 存档自动补学术法，宝物缺省为空
   old.attrEarned = 12;
   old.qi = 777;
   old.herbs = 9;
+  old.upgrades = { breathing: 4, array: 3, marrow: 2, turtle: 2 };
   old.adventure.progress.qinglan = 3;
   old.adventure.clears = 1;
+  old.adventure.wins = 3;
   old.adventure.explorations = 7;
   old.adventure.flees = 2;
-  old.sect.progress.waimen = 2;
+  old.sect.progress.waimen = 3;
+  old.sect.wins = 3;
+  old.sect.clears = 1;
+  for (const key of ["stones", "formation"]) delete old[key];
+  for (const key of ["contribution", "earnedContribution", "tasks", "tasksCompleted"]) delete old.sect[key];
+  for (const key of ["trainings", "seeks", "fortunes", "trainReadyAt", "seekReadyAt"]) delete old.adventure[key];
   delete old.arts;
   delete old.treasures;
   const migrated = Game.load(JSON.parse(JSON.stringify(old)), T0);
-  assert.equal(migrated.version, 3);
+  assert.equal(migrated.version, 4);
   assert.deepEqual(migrated.arts.learned, ["qi_blade", "spring_heal"], "按境界与已了结卷目自动补学术法");
   assert.deepEqual(migrated.arts.equipped, ["qi_blade", "spring_heal"], "旧档无装配信息时填入空余术法栏");
   assert.deepEqual(migrated.treasures, { owned: [], equipped: { weapon: null, armor: null, accessory: null }, dropPity: 0 });
@@ -502,9 +537,23 @@ test("旧档迁移与清洗：v1.1 存档自动补学术法，宝物缺省为空
   assert.equal(migrated.adventure.progress.qinglan, 3);
   assert.equal(migrated.adventure.explorations, 7);
   assert.equal(migrated.adventure.flees, 2);
-  assert.equal(migrated.sect.progress.waimen, 2);
+  assert.equal(migrated.sect.progress.waimen, 3);
   assert.equal(migrated.traits.id, "swordbone");
+  // v1.2 的 upgrades.array（聚灵阵功法重数）迁移为洞府聚灵阵阶数，且不再占据功法栏。
+  assert.equal(migrated.formation.level, 3, "旧「聚灵阵」重数迁为聚灵阵阶数");
+  assert.deepEqual(migrated.upgrades, { breathing: 4, marrow: 2, turtle: 2, dayan: 0 });
+  assert.equal(migrated.stones, 0);
+  assert.equal(migrated.adventure.trainings, 0);
+  assert.equal(migrated.adventure.seeks, 0);
+  assert.equal(migrated.adventure.fortunes, 0);
+  assert.equal(migrated.adventure.trainReadyAt, 0);
+  assert.equal(migrated.sect.contribution, 0);
+  assert.equal(migrated.sect.earnedContribution, 3 * engine.SECT_BATTLE_CONTRIBUTION + engine.SECT_TITLE_CONTRIBUTION[0], "旧大比胜场与夺魁按新规则折算累计贡献");
+  assert.equal(migrated.sect.tasksCompleted, 0);
+  assert.ok(engine.SECT_TASKS.every((task) => migrated.sect.tasks[task.id].active === false && migrated.sect.tasks[task.id].progress === 0));
+  assert.equal(Game.getSectRank(migrated).name, "外门弟子", "旧档按折算贡献与夺魁数得到应有品阶");
   assert.ok(migrated.journal.some((j) => j.type === "art" && j.title === "悟法 · 引气剑诀") === false, "旧档补学不重复写纪事");
+  close(Game.getCultivationSpeed(migrated), 1 + 4 * 0.05 + 2 * 0.08 + 2 * 0.12 + 3 * 0.2, 1e-9);
 
   const dirty = Game.createState(T0);
   dirty.version = 2;
@@ -519,6 +568,17 @@ test("旧档迁移与清洗：v1.1 存档自动补学术法，宝物缺省为空
   };
   dirty.adventure.explorations = -5;
   dirty.adventure.flees = "bad";
+  dirty.adventure.trainings = -3;
+  dirty.adventure.trainReadyAt = -10;
+  dirty.stones = -7;
+  dirty.formation = { level: 99 };
+  dirty.sect.contribution = -4;
+  dirty.sect.earnedContribution = -8;
+  dirty.sect.tasks = {
+    patrol: { active: true, progress: 99 },
+    meditate: { active: "yes", progress: 1 },
+    bogus: { active: true, progress: 1 }
+  };
   const cleaned = Game.load(JSON.parse(JSON.stringify(dirty)), T0);
   assert.deepEqual(cleaned.arts.learned, ["qi_blade", "spring_heal"]);
   assert.deepEqual(cleaned.arts.equipped, ["qi_blade", "spring_heal"], "最多两门、去重且须为已习得");
@@ -528,8 +588,20 @@ test("旧档迁移与清洗：v1.1 存档自动补学术法，宝物缺省为空
   assert.equal(cleaned.treasures.dropPity, 0);
   assert.equal(cleaned.adventure.explorations, 0);
   assert.equal(cleaned.adventure.flees, 0);
+  assert.equal(cleaned.adventure.trainings, 0);
+  assert.equal(cleaned.adventure.trainReadyAt, 0);
+  assert.equal(cleaned.stones, 0);
+  assert.equal(cleaned.formation.level, 9, "聚灵阵阶数上限为九阶");
+  assert.equal(cleaned.sect.contribution, 0);
+  assert.equal(cleaned.sect.earnedContribution, 0);
+  assert.equal(cleaned.sect.tasks.patrol.active, true);
+  assert.equal(cleaned.sect.tasks.patrol.progress, 2, "任务进度截在该任务目标");
+  assert.equal(cleaned.sect.tasks.meditate.active, false);
+  assert.equal(cleaned.sect.tasks.meditate.progress, 0);
+  assert.equal(cleaned.sect.tasks.bogus, undefined);
   // 重新读档不应不断累加同一件宝物或重复术法。
   const again = Game.load(JSON.parse(JSON.stringify(migrated)), T0 + 10);
   assert.deepEqual(again.arts.learned, migrated.arts.learned);
   assert.deepEqual(again.treasures.owned, migrated.treasures.owned);
+  assert.equal(again.formation.level, 3);
 });

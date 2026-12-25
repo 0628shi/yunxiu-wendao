@@ -33,7 +33,7 @@ function acquire() {
   let safety = 0;
   while (safety++ < 20) {
     let bought = false;
-    for (const key of ["array", "breathing", "marrow", "turtle"]) {
+    for (const key of UPGRADE_KEYS) {
       const r = Game.buyUpgrade(state, key, now);
       if (r.ok) { bought = true; break; }
     }

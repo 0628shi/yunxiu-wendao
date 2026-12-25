@@ -2,10 +2,10 @@
  * 真机 / 模拟器 Android WebView 的 CDP 冒烟脚本（debug 构建）。
  * 用法：
  *   adb forward tcp:9222 localabstract:webview_devtools_remote_<pid>
- *   node tools/android-e2e.cjs first    # 全新安装后：择词条、破境自悟术法、遇怪逃跑一次、山外除祟卷一（随机遇怪/攻击）、术法与首通宝物
+ *   node tools/android-e2e.cjs first    # 全新安装后：择词条、破境自悟术法、静修/寻宝、遇怪逃跑一次、卷一三战、自己布置一阶聚灵阵
  *   # 强制停止并重新打开应用（重新转发端口）
- *   node tools/android-e2e.cjs persist  # 验证强停重开恢复炼气二层、词条、属性点、术法、宝物、除祟与逃跑记录
- *   node tools/android-e2e.cjs sect     # 接续存档：突破炼气三层、加点并夺外门魁首
+ *   node tools/android-e2e.cjs persist  # 验证强停重开恢复炼气二层、词条、属性点、术法、宝物、历练次数、一阶聚灵阵与逃跑记录
+ *   node tools/android-e2e.cjs sect     # 接续存档：突破炼气三层、加点夺外门魁首、获得贡献并接取宗门任务
  * 可选环境变量：ANDROID_CDP_PORT（默认 9222）、ANDROID_SHOT_PATH（截图输出路径）
  */
 "use strict";
@@ -156,7 +156,7 @@ async function allocate(cdp, attr, count) {
 async function fightAdventure(cdp, expectedNames, titles) {
   const wildNames = ["赤尾小狐", "守谷山魈", "迷路月兔"];
   for (let i = 0; i < 3; i++) {
-    await click(cdp, "[data-chapter-card='qinglan'] .chapter-btn");
+    await click(cdp, "[data-chapter-card='qinglan'] [data-action=\"explore-adventure\"]");
     await waitFor(cdp, "!!document.querySelector('.battle-modal')", 8000);
     await sleep(260);
     const name = await readText(cdp, "#battleIntroTitle");
@@ -175,12 +175,15 @@ async function fightAdventure(cdp, expectedNames, titles) {
       assert(ending.indexOf("白面狐妖伏在松根下") >= 0, "终战应显示狐影散尽的剧情");
       assert(rewards.indexOf("属性点 +1") >= 0 && rewards.indexOf("灵气 +120") >= 0 && rewards.indexOf("青元草 +3") >= 0,
         "首通奖励应包含属性点、灵气与青元草");
+      assert(rewards.indexOf("首通灵石 +40") >= 0 && rewards.indexOf("灵石 +10") >= 0 && rewards.indexOf("战利灵气 +15") >= 0,
+        "猎杀战利与首通灵石应一并显示：" + rewards);
       assert(rewards.indexOf("术法 · 青木回春诀") >= 0 && rewards.indexOf("宝物 · 赤狐尾穗") >= 0,
         "首通还应显示术法与宝物奖励");
       assert((await readText(cdp, "#battleLog")).indexOf("引气剑诀") >= 0, "实战应留下引气剑诀实录");
     } else if (await cdp.evaluate("!!document.querySelector('.battle-reward-line')")) {
       const rewardText = await readText(cdp, ".battle-reward-line");
-      assert(rewardText.indexOf("属性点") < 0 && rewardText.indexOf("青元草") < 0, "未通关不应提前发放首通奖励");
+      assert(rewardText.indexOf("属性点") < 0 && rewardText.indexOf("青元草") < 0 && rewardText.indexOf("首通灵石") < 0,
+        "未通关不应提前发放首通奖励");
     }
     await click(cdp, ".battle-result-modal .primary-btn");
     await waitNoModal(cdp);
@@ -202,6 +205,7 @@ async function fightSect(cdp, expectedNames, titles) {
     if (i === 2) {
       const rewards = await readText(cdp, ".battle-reward-line");
       assert(rewards.indexOf("称号 · 外门魁首") >= 0 && rewards.indexOf("属性点 +1") >= 0, "夺魁奖励应包含称号与属性点");
+      assert(rewards.indexOf("宗门贡献 +4") >= 0 && rewards.indexOf("夺魁贡献 +20") >= 0, "大比每胜与首夺魁应另给贡献：" + rewards);
     }
     await click(cdp, ".battle-result-modal .primary-btn");
     await waitNoModal(cdp);
@@ -246,7 +250,39 @@ async function fightSect(cdp, expectedNames, titles) {
     const beforeFight = await getState(cdp);
     assert(beforeFight.attrs.free === 0 && beforeFight.attrs.physique === 3 && beforeFight.attrs.spirit === 4,
       "历练页加点应生效：" + JSON.stringify(beforeFight.attrs));
-    await click(cdp, "[data-chapter-card='qinglan'] .chapter-btn");
+    // 地点历练：静修一次，领取奖励后按钮进入调息冷却。
+    await click(cdp, "[data-chapter-card='qinglan'] [data-action=\"train-location\"]");
+    await waitFor(cdp, "!!document.querySelector('.action-result-modal')", 8000);
+    await sleep(280);
+    assert((await readText(cdp, "#actionResultTitle")) === "静修所得", "静修应弹出所得结算");
+    const trainRewards = await readText(cdp, ".action-result-modal .action-rewards");
+    assert(trainRewards.indexOf("修为 +") >= 0 && trainRewards.indexOf("灵气 +") >= 0, "静修应奖励修为与灵气：" + trainRewards);
+    await click(cdp, ".action-result-modal .primary-btn");
+    await waitNoModal(cdp);
+    const afterTrain = await getState(cdp);
+    assert(afterTrain.adventure.trainings === 1 && afterTrain.cultivation > beforeFight.cultivation, "静修应记次并增加修为");
+    assert(afterTrain.adventure.trainReadyAt > Date.now(), "静修后应有 2 分钟调息冷却");
+    assert(await cdp.evaluate("document.querySelector('[data-chapter-card=\"qinglan\"] [data-action=\"train-location\"]').disabled"),
+      "静修冷却中按钮应禁用");
+    assert((await readText(cdp, "[data-chapter-card='qinglan'] [data-loc-cd='train']")).indexOf("调息") >= 0, "静修按钮应显示调息倒计时");
+    // 寻宝一次：必得灵石并开始 3 分钟气机恢复。
+    await click(cdp, "[data-chapter-card='qinglan'] [data-action=\"seek-location\"]");
+    await waitFor(cdp, "!!document.querySelector('.action-result-modal')", 8000);
+    await sleep(280);
+    assert((await readText(cdp, "#actionResultTitle")) === "寻宝归来", "寻宝应弹出所得结算");
+    const seekRewards = await readText(cdp, ".action-result-modal .action-rewards");
+    assert(seekRewards.indexOf("灵石 +") >= 0, "寻宝必得灵石：" + seekRewards);
+    const fortuneText = await readText(cdp, ".fortune-box");
+    await click(cdp, ".action-result-modal .primary-btn");
+    await waitNoModal(cdp);
+    const afterSeek = await getState(cdp);
+    assert(afterSeek.adventure.seeks === 1 && afterSeek.stones > afterTrain.stones, "寻宝应记次并增加灵石");
+    assert(afterSeek.adventure.seekReadyAt > Date.now(), "寻宝后应有 3 分钟气机恢复");
+    assert(await cdp.evaluate("document.querySelector('[data-chapter-card=\"qinglan\"] [data-action=\"seek-location\"]').disabled"),
+      "寻宝冷却中按钮应禁用");
+    summary.checks.push("地点静修得修为 " + Math.round((afterSeek.cultivation - beforeFight.cultivation) * 10) / 10 + "，寻宝得灵石 " + (afterSeek.stones - afterTrain.stones) +
+      (fortuneText ? "，并遇机缘「" + ((fortuneText.match(/机缘 · ([^\n]+)/) || [])[1] || "") + "」" : ""));
+    await click(cdp, "[data-chapter-card='qinglan'] [data-action=\"explore-adventure\"]");
     await waitFor(cdp, "!!document.querySelector('.battle-modal')", 8000);
     await sleep(260);
     const fleeEnemy = await readText(cdp, "#battleIntroTitle");
@@ -273,9 +309,23 @@ async function fightSect(cdp, expectedNames, titles) {
     const overflow = await cdp.evaluate("document.documentElement.scrollWidth - innerWidth");
     assert(overflow <= 1, "历练页不应横向溢出");
     summary.checks.push("山外除祟卷一三战全胜；首通 +1 属性点，余 1 点；获得青木回春诀与赤狐尾穗");
+    // 猎杀、寻宝所得灵石足够布置一阶聚灵阵（80 灵石）；在洞府请自己布置。
+    assert(finalState.stones >= 80, "寻宝与狩猎所得应至少够布置一阶聚灵阵，实际灵石 " + finalState.stones);
+    await clickNav(cdp, "cave");
+    assert(await cdp.evaluate("!!document.querySelector('[data-action=\"build-formation\"][data-method=\"self\"]:not(:disabled)')"),
+      "一阶聚灵阵「自己布置」应可用（80 灵石、无境界门槛）");
+    await click(cdp, '[data-action="build-formation"][data-method="self"]');
+    await sleep(450);
+    const afterFormation = await getState(cdp);
+    assert(afterFormation.formation.level === 1 && afterFormation.stones === finalState.stones - 80,
+      "自己布置一阶聚灵阵应扣 80 灵石并升至一阶：" + JSON.stringify({ formation: afterFormation.formation, stones: afterFormation.stones }));
+    assert((await readText(cdp, "[data-formation-bonus]")) === "+20%", "一阶聚灵阵应显示修炼速度加成 +20%");
+    assert((await readText(cdp, "[data-formation-tag]")).indexOf("一阶聚灵阵") >= 0, "洞府应显示一阶聚灵阵");
+    summary.checks.push("以自己布置方式建成一阶聚灵阵：消耗 80 灵石，修炼速度加成 +20%");
     summary.state = {
       taps: finalState.taps, realm: finalState.realm, trait: finalState.traits.id, attrs: finalState.attrs,
-      adventure: finalState.adventure, arts: finalState.arts, treasures: finalState.treasures, qi: finalState.qi, herbs: finalState.herbs
+      adventure: afterFormation.adventure, arts: afterFormation.arts, treasures: afterFormation.treasures,
+      formation: afterFormation.formation, stones: afterFormation.stones, qi: afterFormation.qi, herbs: afterFormation.herbs
     };
   } else if (phase === "persist") {
     const state = await getState(cdp);
@@ -286,6 +336,8 @@ async function fightSect(cdp, expectedNames, titles) {
     assert(state.adventure.progress.qinglan === 3 && state.adventure.clears === 1, "重开后应保留山外除祟进度");
     assert(state.adventure.wins === 3 && state.attrEarned === 8, "重开后应保留胜场与属性点总得");
     assert(state.adventure.flees === 1, "重开后应保留逃跑次数");
+    assert(state.adventure.trainings === 1 && state.adventure.seeks === 1, "重开后应保留静修与寻宝次数");
+    assert(state.formation.level === 1, "重开后应保留一阶聚灵阵");
     assert(JSON.stringify(state.arts.learned) === JSON.stringify(["qi_blade", "spring_heal"]), "重开后应保留两门术法");
     assert(JSON.stringify(state.arts.equipped) === JSON.stringify(["qi_blade", "spring_heal"]), "重开后应保留术法装配");
     assert(state.treasures.owned.indexOf("redfox_tassel") >= 0, "重开后应保留赤狐尾穗");
@@ -296,8 +348,8 @@ async function fightSect(cdp, expectedNames, titles) {
     const quick = await cdp.evaluate("({ title: document.querySelector('#realmName').textContent, badgeHidden: document.querySelector('#advBadge').hidden, badge: document.querySelector('#advBadge').textContent })");
     assert(quick.title === "炼气二层", "重开后首页应渲染炼气二层");
     assert(quick.badgeHidden === false && quick.badge === "1", "重开后历练角标应显示 1 点未分配");
-    summary.checks.push("强停重开：原生 SharedPreferences 读回炼气二层、词条、属性点与除祟进度");
-    summary.state = { taps: state.taps, realm: state.realm, trait: state.traits.id, attrs: state.attrs, adventure: state.adventure, arts: state.arts, treasures: state.treasures };
+    summary.checks.push("强停重开：原生 SharedPreferences 读回炼气二层、词条、属性点、术法、宝物、静修/寻宝/狩猎进度与一阶聚灵阵");
+    summary.state = { taps: state.taps, realm: state.realm, trait: state.traits.id, attrs: state.attrs, adventure: state.adventure, arts: state.arts, treasures: state.treasures, formation: state.formation, stones: state.stones };
   } else if (phase === "sect") {
     const before = await getState(cdp);
     assert(before.realm === 1 && before.adventure.progress.qinglan === 3, "sect 阶段要求先完成 first 阶段并重开");
@@ -314,6 +366,10 @@ async function fightSect(cdp, expectedNames, titles) {
     await clickNav(cdp, "adventure");
     await click(cdp, '[data-action="adventure-mode"][data-mode="sect"]');
     await sleep(380);
+    assert((await cdp.evaluate("document.querySelectorAll('.sect-task').length")) === 5, "宗门默认应显示五件任务");
+    assert((await readText(cdp, ".sect-rank-card")).indexOf("记名弟子") >= 0, "初入宗门大比前应为记名弟子");
+    await click(cdp, '[data-action="sect-tab"][data-tab="duels"]');
+    await sleep(320);
     assert((await cdp.evaluate("document.querySelectorAll('[data-sect-card]').length")) === 5, "宗门大比应显示五座擂台");
     await allocate(cdp, "physique", 1);
     await allocate(cdp, "spirit", 2);
@@ -326,15 +382,36 @@ async function fightSect(cdp, expectedNames, titles) {
     assert(finalState.attrs.free === 1 && finalState.attrEarned === 11, "外门夺魁应奖励 1 点属性点");
     assert(finalState.adventure.clears === 1 && finalState.sect.wins === 3, "山外胜场与宗门胜场应保留");
     assert(finalState.treasures.owned.indexOf("outer_jade_token") >= 0, "外门夺魁应获得外门青玉令");
+    assert(finalState.sect.contribution === 32 && finalState.sect.earnedContribution === 32,
+      "外门三连胜（每胜 +4 贡献）并首夺魁（+20）应累计 32 贡献：" + JSON.stringify(finalState.sect));
     const headText = await readText(cdp, ".adventurer-head");
     assert(headText.indexOf("外门魁首") >= 0, "夺魁后角色称号应更新为外门魁首");
+    assert((await cdp.evaluate("document.querySelector('.sect-rank-card').getAttribute('data-sect-rank')")) === "outer",
+      "外门夺魁后弟子品阶应晋升外门弟子");
     const overflow = await cdp.evaluate("document.documentElement.scrollWidth - innerWidth");
     assert(overflow <= 1, "宗门大比页不应横向溢出");
+    // 任务榜接取一件差事；贡献阁五件宝物可见，当前贡献 32 不足 60，不可兑换。
+    await click(cdp, '[data-action="sect-tab"][data-tab="tasks"]');
+    await sleep(350);
+    assert((await cdp.evaluate("document.querySelectorAll('.sect-task').length")) === 5, "任务榜应列出五件差事");
+    await click(cdp, "[data-task-card='patrol'] .task-btn");
+    await sleep(300);
+    const afterTask = await getState(cdp);
+    assert(afterTask.sect.tasks.patrol.active === true && afterTask.sect.tasks.patrol.progress === 0, "应成功接取巡山猎妖");
+    assert(await cdp.evaluate("document.querySelector('[data-task-card=\"patrol\"] .task-btn').disabled"), "已接取但未完成的差事按钮应禁用");
+    await click(cdp, '[data-action="sect-tab"][data-tab="shop"]');
+    await sleep(320);
+    assert((await cdp.evaluate("document.querySelectorAll('[data-shop-item]').length")) === 5, "贡献阁应陈列五件独有宝物");
+    assert((await readText(cdp, "[data-shop-item='sect_crest'] .entry-btn")).indexOf("贡献不足") >= 0 && 32 < 60, "32 贡献尚不足以兑换 60 贡献的宗徽");
+    await click(cdp, '[data-action="sect-tab"][data-tab="tasks"]');
+    await sleep(320);
     summary.checks.push("吐纳 " + taps + " 次后破入炼气三层：" + secondBreak.reward);
     summary.checks.push("宗门大比·外门小比三连胜夺魁，称号「外门魁首」，余 1 点属性");
+    summary.checks.push("宗门贡献 32、品阶外门弟子；任务榜接取巡山猎妖成功；贡献阁五件宝物可见");
     summary.state = {
       taps: finalState.taps, realm: finalState.realm, trait: finalState.traits.id, attrs: finalState.attrs,
-      adventure: finalState.adventure, sect: finalState.sect, title: "外门魁首", qi: finalState.qi, herbs: finalState.herbs
+      adventure: finalState.adventure, sect: afterTask.sect, title: "外门魁首", rank: "外门弟子",
+      qi: finalState.qi, herbs: finalState.herbs
     };
   } else {
     throw new Error("未知阶段：" + phase);
