@@ -7,7 +7,7 @@
   var Game = E.Game;
 
   var SAVE_KEY = "yunxiu-wendao-save-v1";
-  var APP_VERSION = "1.3.0";
+  var APP_VERSION = "1.5.0";
   var JOURNAL_VISIBLE = 20;
   var app = {
     state: null,
@@ -59,6 +59,98 @@
     } catch (err) {
       return false;
     }
+  }
+
+  /* ---------- 首页：天地灵气汇聚（SVG 光点，随页面可见性启停） ---------- */
+  var QI_TARGET_X = 196;
+  var QI_TARGET_Y = 118;
+  // 光点从天空、山壁与地面四周出发，沿弧线汇入丹田。
+  var QI_STARTS = [
+    [50, 22], [95, 12], [145, 10], [245, 10], [296, 15], [344, 28],
+    [356, 74], [350, 132], [340, 188], [310, 238], [262, 246], [220, 250],
+    [170, 248], [128, 242], [86, 234], [48, 198], [38, 150], [40, 94]
+  ];
+  var qiFlow = { ready: false, motes: [], raf: 0, lastTs: 0 };
+
+  function resetQiMote(mote, spread) {
+    var start = QI_STARTS[Math.floor(Math.random() * QI_STARTS.length)];
+    mote.sx = start[0] + (Math.random() * 10 - 5);
+    mote.sy = start[1] + (Math.random() * 8 - 4);
+    mote.t = spread ? Math.random() : 0;
+    mote.dur = 5.2 + Math.random() * 5.2;
+    mote.r = 1.05 + Math.random() * 1.35;
+    var dx = QI_TARGET_X - mote.sx;
+    var dy = QI_TARGET_Y - mote.sy;
+    var len = Math.sqrt(dx * dx + dy * dy) || 1;
+    var bend = (Math.random() * 2 - 1) * 0.3;
+    mote.c1x = mote.sx + dx * 0.3 - (dy / len) * len * bend * 0.55;
+    mote.c1y = mote.sy + dy * 0.3 + (dx / len) * len * bend * 0.55;
+    mote.c2x = mote.sx + dx * 0.72 - (dy / len) * len * bend * 0.35;
+    mote.c2y = mote.sy + dy * 0.72 + (dx / len) * len * bend * 0.35;
+    mote.node.setAttribute("r", mote.r.toFixed(2));
+  }
+
+  function placeQiMote(mote) {
+    var t = mote.t;
+    var u = 1 - t;
+    var x = u * u * u * mote.sx + 3 * u * u * t * mote.c1x + 3 * u * t * t * mote.c2x + t * t * t * QI_TARGET_X;
+    var y = u * u * u * mote.sy + 3 * u * u * t * mote.c1y + 3 * u * t * t * mote.c2y + t * t * t * QI_TARGET_Y;
+    mote.node.setAttribute("cx", x.toFixed(1));
+    mote.node.setAttribute("cy", y.toFixed(1));
+    mote.node.setAttribute("opacity", (Math.sin(Math.PI * Math.min(1, Math.max(0, t))) * 0.9).toFixed(2));
+  }
+
+  function qiFlowStep(ts) {
+    qiFlow.raf = 0;
+    if (!qiFlow.ready || reducedMotion() || app.tab !== "practice" || document.hidden) {
+      qiFlow.lastTs = 0;
+      return;
+    }
+    var dt = qiFlow.lastTs ? Math.min(0.05, (ts - qiFlow.lastTs) / 1000) : 0;
+    qiFlow.lastTs = ts;
+    if (dt > 0) {
+      qiFlow.motes.forEach(function (mote) {
+        mote.t += dt / mote.dur;
+        if (mote.t >= 1) resetQiMote(mote, false);
+        placeQiMote(mote);
+      });
+    }
+    qiFlow.raf = window.requestAnimationFrame(qiFlowStep);
+  }
+
+  function startQiFlow() {
+    if (!qiFlow.ready || reducedMotion() || qiFlow.raf) return;
+    if (document.hidden || app.tab !== "practice") return;
+    qiFlow.lastTs = 0;
+    qiFlow.raf = window.requestAnimationFrame(qiFlowStep);
+  }
+
+  function stopQiFlow() {
+    if (qiFlow.raf) {
+      window.cancelAnimationFrame(qiFlow.raf);
+      qiFlow.raf = 0;
+    }
+    qiFlow.lastTs = 0;
+  }
+
+  function initHeroQi() {
+    var root = byId("qiFlow");
+    if (!root || qiFlow.ready) return;
+    qiFlow.motes = [];
+    for (var i = 0; i < 28; i++) {
+      var node = document.createElementNS(root.namespaceURI, "circle");
+      node.setAttribute("class", "qi-mote-flow");
+      node.setAttribute("fill", "url(#heroMote)");
+      node.setAttribute("aria-hidden", "true");
+      root.appendChild(node);
+      var mote = { node: node, sx: 0, sy: 0, c1x: 0, c1y: 0, c2x: 0, c2y: 0, t: 0, dur: 7, r: 1.5 };
+      resetQiMote(mote, true);
+      placeQiMote(mote);
+      if (reducedMotion()) node.setAttribute("opacity", "0.34");
+      qiFlow.motes.push(mote);
+    }
+    qiFlow.ready = true;
+    if (!reducedMotion()) startQiFlow();
   }
 
   /* ---------- 本机存储与 Android 桥 ---------- */
@@ -529,6 +621,10 @@
     });
     var scroll = byId("mainScroll");
     if (scroll) scroll.scrollTop = 0;
+    if (qiFlow.ready) {
+      if (name === "practice") startQiFlow();
+      else stopQiFlow();
+    }
     updateLive(Date.now());
     if (focus) {
       var page = $('.page[data-page="' + name + '"]');
@@ -2700,9 +2796,11 @@
     document.addEventListener("keydown", onKeyDown);
     document.addEventListener("visibilitychange", function () {
       if (document.visibilityState === "hidden") {
+        stopQiFlow();
         writeSave();
       } else {
         tick();
+        startQiFlow();
       }
     });
     window.addEventListener("pagehide", writeSave);
@@ -2717,6 +2815,7 @@
     bindEvents();
     renderAll();
     updateLive(now);
+    initHeroQi();
     switchTab("practice", false);
     writeSave();
     window.setInterval(tick, 250);

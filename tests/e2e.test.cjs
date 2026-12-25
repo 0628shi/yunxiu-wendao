@@ -1590,3 +1590,59 @@ test("地图选择：境界足够时可自由选择高等级地图，随机遇�
   await screenshot(page, "adventure-map-heishui.png");
   await closeWithCleanErrors(ctx);
 });
+
+test("首页主视觉：修士盘膝打坐，灵气光点与流带不断汇入丹田，切页时暂停", async () => {
+  const ctx = await openPage();
+  const { page } = ctx;
+  await seed(page, makeSave(() => {}));
+  assert.match(await page.locator(".hero-art").getAttribute("aria-label"), /修士[^"]*盘膝打坐[^"]*灵气[^"]*丹田/);
+  assert.equal(await page.locator(".meditator .meditator-body").count(), 1);
+  assert.equal(await page.locator(".meditator .meditator-hands").count(), 1);
+  assert.equal(await page.locator(".dantian-glow").count(), 1);
+  assert.equal(await page.locator(".qi-stream").count(), 8);
+  assert.equal(await page.locator("#qiFlow .qi-mote-flow").count(), 28, "应生成向丹田汇聚的灵气光点");
+  const positions = () => page.evaluate(() => Array.prototype.slice.call(document.querySelectorAll("#qiFlow .qi-mote-flow"), 0, 8)
+    .map((node) => [node.getAttribute("cx"), node.getAttribute("cy"), node.getAttribute("opacity")]));
+  const before = await positions();
+  const dashBefore = await page.locator(".qi-stream").first().evaluate((node) => getComputedStyle(node).strokeDashoffset);
+  assert.equal(await page.locator(".meditator-body").evaluate((node) => getComputedStyle(node).animationName), "meditatorBreathe");
+  await settle(page, 650);
+  const after = await positions();
+  const dashAfter = await page.locator(".qi-stream").first().evaluate((node) => getComputedStyle(node).strokeDashoffset);
+  assert.notDeepEqual(before, after, "灵气光点应持续移动");
+  assert.notEqual(dashBefore, dashAfter, "灵气流带应持续流动");
+  await screenshot(page, "home-v15-cultivator.png");
+
+  await nav(page, "scrolls");
+  await settle(page, 250);
+  const pausedA = await positions();
+  await settle(page, 500);
+  const pausedB = await positions();
+  assert.deepEqual(pausedA, pausedB, "离开修行页后应停止刷新光点，避免浪费性能");
+  await nav(page, "practice");
+  await settle(page, 450);
+  const resumed = await positions();
+  assert.notDeepEqual(pausedB, resumed, "回到修行页后光点应继续汇聚");
+  await closeWithCleanErrors(ctx);
+});
+
+test("首页主视觉尊重减少动态偏好：光点静止、流带不持续动画", async () => {
+  const ctx = await openPage({ reducedMotion: "reduce" });
+  const { page } = ctx;
+  await seed(page, makeSave(() => {}));
+  assert.equal(await page.locator("#qiFlow .qi-mote-flow").count(), 28, "减少动态时仍应显示静态灵气光点");
+  const positions = () => page.evaluate(() => Array.prototype.slice.call(document.querySelectorAll("#qiFlow .qi-mote-flow"), 0, 6)
+    .map((node) => [node.getAttribute("cx"), node.getAttribute("cy")]));
+  const before = await positions();
+  await settle(page, 500);
+  const after = await positions();
+  assert.deepEqual(before, after, "减少动态时不应持续刷新光点位置");
+  const animation = await page.locator(".qi-stream").first().evaluate((node) => {
+    const style = getComputedStyle(node);
+    return { name: style.animationName, duration: style.animationDuration, iterations: style.animationIterationCount };
+  });
+  assert.equal(animation.name, "qiStream");
+  assert.ok(parseFloat(animation.duration) <= 0.001, "减少动态时 CSS 动画应被压缩到可忽略的时长");
+  assert.equal(animation.iterations, "1");
+  await closeWithCleanErrors(ctx);
+});

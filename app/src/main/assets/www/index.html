@@ -158,7 +158,7 @@
 
         <div class="hero-wrap">
           <div class="hero-panel">
-            <svg class="hero-art" viewBox="0 0 393 260" preserveAspectRatio="xMidYMid slice" role="img" aria-label="水墨山景：远山含黛，松枝横斜，云岚之间隐着一座竹隐小庐，朱日挂在东天。">
+            <svg class="hero-art" viewBox="0 0 393 260" preserveAspectRatio="xMidYMid slice" role="img" aria-label="水墨山景中，一位修士盘膝打坐、手结定印；天地灵气化作金色流光与无数光点，从四面八方不断汇入他的丹田，山间松风与云岚仍在缓缓流动。">
               <defs>
                 <linearGradient id="heroSky" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0" stop-color="#e9e4d5"/>
@@ -200,6 +200,22 @@
                 <g id="heroNeedleFan" fill="none" stroke="#254338" stroke-width="1.15" stroke-linecap="round">
                   <path d="M0 0 24-10M0 0 22-19M0 0 14-27M0 0 3-31M0 0-8-29M0 0-18-22M0 0-27-12M0 0-29-1M0 0 28 0"/>
                 </g>
+                <radialGradient id="heroAura" cx=".5" cy=".5" r=".5">
+                  <stop offset="0" stop-color="#f8e9ac" stop-opacity=".5"/>
+                  <stop offset=".42" stop-color="#d8dca6" stop-opacity=".22"/>
+                  <stop offset="1" stop-color="#d8dca6" stop-opacity="0"/>
+                </radialGradient>
+                <radialGradient id="heroDantian" cx=".5" cy=".5" r=".5">
+                  <stop offset="0" stop-color="#fffbe0" stop-opacity=".98"/>
+                  <stop offset=".3" stop-color="#f4dd9d" stop-opacity=".85"/>
+                  <stop offset=".68" stop-color="#d8c17e" stop-opacity=".32"/>
+                  <stop offset="1" stop-color="#d8c17e" stop-opacity="0"/>
+                </radialGradient>
+                <radialGradient id="heroMote" cx=".5" cy=".5" r=".5">
+                  <stop offset="0" stop-color="#fffbe4" stop-opacity=".98"/>
+                  <stop offset=".45" stop-color="#f2dc9b" stop-opacity=".8"/>
+                  <stop offset="1" stop-color="#f2dc9b" stop-opacity="0"/>
+                </radialGradient>
               </defs>
               <rect width="393" height="260" fill="url(#heroSky)"/>
               <circle cx="309" cy="62" r="37" fill="url(#heroSun)" opacity=".9"/>
@@ -249,6 +265,57 @@
               <g class="mist-band mist-two" filter="url(#heroSofter)">
                 <path d="M-50 226c66-9 111 6 170 0 73-7 101 4 165-2 46-4 82 1 130-2v22c-58 0-95-4-142 1-62 7-108-4-168 1-55 5-102-6-155 0Z" fill="#e9ede4" opacity=".38"/>
               </g>
+              <!-- 修士：盘膝打坐，手结定印，周身灵光 -->
+              <g class="meditator" aria-hidden="true">
+                <ellipse class="meditator-aura" cx="196" cy="101" rx="93" ry="83" fill="url(#heroAura)"/>
+                <g class="meditator-rings" fill="none" stroke="#dcc88f" stroke-linecap="round">
+                  <ellipse cx="196" cy="118" rx="76" ry="23" stroke-width="1" stroke-dasharray="2 8" opacity=".32" transform="rotate(-8 196 118)"/>
+                  <ellipse cx="196" cy="118" rx="57" ry="15" stroke-width=".9" stroke-dasharray="1 7" opacity=".34" transform="rotate(7 196 118)"/>
+                </g>
+                <ellipse cx="196" cy="159" rx="64" ry="7" fill="#173329" opacity=".3"/>
+                <g class="meditator-body">
+                  <path d="M196 66 C178 66 164 77 160 96 C156 111 148 124 139 137 C130 150 132 159 146 162 C161 166 184 162 196 157 C208 162 231 166 246 162 C260 159 262 150 253 137 C244 124 236 111 232 96 C228 77 214 66 196 66 Z" fill="#2b4a3e" stroke="#19332a" stroke-width="2.2" stroke-linejoin="round"/>
+                  <path d="M140 144 C147 136 166 133 190 141 C184 147 170 154 156 160 C147 160 137 153 140 144 Z" fill="#3b5f4e" stroke="#19332a" stroke-width="1.5" stroke-linejoin="round"/>
+                  <path d="M252 144 C245 136 226 133 202 141 C208 147 222 154 236 160 C245 160 255 153 252 144 Z" fill="#3b5f4e" stroke="#19332a" stroke-width="1.5" stroke-linejoin="round"/>
+                  <path d="M157 155 Q196 143 235 155" fill="none" stroke="#86a08f" stroke-width="1.2" opacity=".52" stroke-linecap="round"/>
+                  <path d="M180 72 Q188 88 196 99 Q204 88 212 72 L205 68 Q196 75 187 68 Z" fill="#e8ddc3" stroke="#ad9770" stroke-width=".7"/>
+                  <path d="M176 76 Q186 96 196 106 M216 76 Q206 96 196 106" fill="none" stroke="#c4a76e" stroke-width="1.45" opacity=".78" stroke-linecap="round"/>
+                  <path d="M181 102 Q179 118 167 133 M211 102 Q213 118 225 133 M196 104 L196 129" fill="none" stroke="#7e9b89" stroke-width="1.1" opacity=".4" stroke-linecap="round"/>
+                  <path d="M170 109 Q196 117 222 109 L223 116 Q196 125 169 116 Z" fill="#b7965b" stroke="#80663d" stroke-width=".7"/>
+                  <path d="M196 118 L190 134 M196 118 L202 134" fill="none" stroke="#b7965b" stroke-width="2" stroke-linecap="round" opacity=".9"/>
+                  <path d="M189 62 Q196 67 203 62 L202 72 Q196 76 190 72 Z" fill="#e5d1b4" stroke="#937a5b" stroke-width=".7"/>
+                  <ellipse cx="196" cy="48" rx="11.2" ry="13.2" fill="#ecdcc2" stroke="#8e7658" stroke-width=".9"/>
+                  <path d="M207 46 C211 32 202 28 196 28 C187 28 180 36 184 48 C187 41 191 38 196 38 C200 38 204 41 207 46 Z" fill="#1b3027"/>
+                  <circle cx="196" cy="26" r="6.4" fill="#1b3027"/>
+                  <path d="M184 22 L208 27" fill="none" stroke="#c8a465" stroke-width="1.7" stroke-linecap="round"/>
+                  <circle cx="184" cy="22" r="1.8" fill="#d9ba7e"/>
+                  <path d="M188.6 45.2 Q191.4 43.8 194.3 45.2 M197.7 45.2 Q200.6 43.8 203.4 45.2" fill="none" stroke="#3f3d31" stroke-width=".8" stroke-linecap="round" opacity=".7"/>
+                  <path d="M188.8 49.1 Q191.5 51.2 194.4 49.1 M197.6 49.1 Q200.5 51.2 203.2 49.1" fill="none" stroke="#3a382d" stroke-width="1" stroke-linecap="round"/>
+                  <path d="M194.2 56.5 Q196 58.1 197.8 56.5" fill="none" stroke="#8b6955" stroke-width=".8" stroke-linecap="round"/>
+                  <circle class="dantian-glow" cx="196" cy="118" r="21" fill="url(#heroDantian)"/>
+                  <circle cx="196" cy="118" r="2.4" fill="#fff7d8" opacity=".9"/>
+                  <g class="meditator-sleeves">
+                    <path d="M170 80 C159 92 156 109 163 123 C169 134 179 138 187 133 L196 128 L189 119 C182 120 176 109 179 96 Z" fill="#335747" stroke="#19332a" stroke-width="1.6" stroke-linejoin="round"/>
+                    <path d="M222 80 C233 92 236 109 229 123 C223 134 213 138 205 133 L196 128 L203 119 C210 120 216 109 213 96 Z" fill="#335747" stroke="#19332a" stroke-width="1.6" stroke-linejoin="round"/>
+                  </g>
+                  <g class="meditator-hands">
+                    <ellipse cx="188" cy="132.5" rx="8.6" ry="4" fill="#ead8bc" stroke="#9e8565" stroke-width=".8" transform="rotate(-9 188 132.5)"/>
+                    <ellipse cx="204" cy="132.5" rx="8.6" ry="4" fill="#ead8bc" stroke="#9e8565" stroke-width=".8" transform="rotate(9 204 132.5)"/>
+                    <path d="M183 133.2 Q188 135.5 194 133.4 M198 133.4 Q204 135.5 209 133.2" fill="none" stroke="#b59a78" stroke-width=".7" stroke-linecap="round" opacity=".8"/>
+                  </g>
+                </g>
+              </g>
+              <g class="qi-streams" fill="none" stroke="#ead391" stroke-linecap="round" aria-hidden="true">
+                <path class="qi-stream" d="M68 26 C92 54 142 69 188 112"/>
+                <path class="qi-stream is-alt" d="M326 22 C299 59 250 76 204 112"/>
+                <path class="qi-stream is-slow" d="M40 127 C82 118 130 112 178 118"/>
+                <path class="qi-stream is-alt" d="M354 130 C310 120 255 117 214 118"/>
+                <path class="qi-stream is-slow" d="M92 236 C117 213 154 168 187 131"/>
+                <path class="qi-stream is-alt" d="M304 236 C278 209 241 166 205 131"/>
+                <path class="qi-stream" d="M116 45 C132 73 164 88 190 114"/>
+                <path class="qi-stream is-alt" d="M284 49 C264 77 232 91 202 114"/>
+              </g>
+              <g class="qi-flow" id="qiFlow" aria-hidden="true"></g>
             </svg>
             <div class="hero-poem" aria-hidden="true"><span>松风入定</span><span>云深不知处</span></div>
             <div class="hero-seal" aria-hidden="true"><span>云</span><span>岫</span></div>

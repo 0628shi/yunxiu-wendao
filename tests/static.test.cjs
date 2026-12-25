@@ -118,6 +118,38 @@ test("界面包含无障碍与防误触的基本约定", () => {
   assert.match(html, /<noscript>/);
 });
 
+test("首页主视觉：修士盘膝打坐，灵气流带与光点不断向丹田汇聚", () => {
+  assert.match(html, /class="meditator"/, "应有一位打坐修士");
+  assert.match(html, /class="meditator-body"/);
+  assert.match(html, /class="meditator-hands"/);
+  assert.match(html, /class="dantian-glow"/);
+  assert.match(html, /class="qi-streams"/);
+  assert.match(html, /class="qi-flow" id="qiFlow"/);
+  assert.match(html, /aria-label="[^"]*修士[^"]*盘膝打坐[^"]*灵气[^"]*丹田/, "主视觉的无障碍描述应说明修士与灵气汇聚");
+  assert.match(css, /@keyframes qiStream/);
+  assert.match(css, /@keyframes meditatorBreathe/);
+  assert.match(css, /@keyframes dantianPulse/);
+  assert.match(css, /\.qi-stream\s*\{[\s\S]*?animation:\s*qiStream/);
+  assert.match(appJs, /function initHeroQi\(/);
+  assert.match(appJs, /function startQiFlow\(/);
+  assert.match(appJs, /window\.requestAnimationFrame\(qiFlowStep\)/);
+  assert.match(appJs, /if \(name === "practice"\) startQiFlow\(\)/);
+  assert.match(appJs, /document\.addEventListener\("visibilitychange"/);
+});
+
+test("版本号一致：APP_VERSION、package、Android 与构建脚本同为 1.5.0", () => {
+  const pkg = JSON.parse(read("package.json"));
+  const gradle = read("app/build.gradle.kts");
+  const script = read("scripts/build-apk.ps1");
+  const appVersion = (appJs.match(/var APP_VERSION = "([^"]+)"/) || [])[1];
+  assert.equal(pkg.version, "1.5.0");
+  assert.equal(appVersion, "1.5.0", "app.js 的版本号必须随包版本更新");
+  assert.match(gradle, /versionCode = 6\b/);
+  assert.match(gradle, /versionName = "1\.5\.0"/);
+  assert.match(activity, /return "1\.5\.0";/);
+  assert.match(script, /\$version = "1\.5\.0"/);
+});
+
 test("发布资产：许可证、说明和构建包装器就位", () => {
   for (const file of [
     "LICENSE", "README.md", ".gitignore", "gradlew", "gradlew.bat",

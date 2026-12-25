@@ -366,10 +366,10 @@ p, h1, h2, h3, h4 { font-family: inherit; }
   transform: rotate(1.5deg);
 }
 
-.hero-wrap { position: relative; margin-top: 2px; }
+.hero-wrap { position: relative; margin-top: 2px; margin-bottom: 16px; }
 .hero-panel {
   position: relative;
-  height: 228px;
+  height: 280px;
   overflow: hidden;
   border-radius: 22px 22px 30px 30px;
   background: #cfd9cc;
@@ -459,12 +459,29 @@ p, h1, h2, h3, h4 { font-family: inherit; }
 .mist-two { animation: mistDrift 28s ease-in-out -8s infinite alternate-reverse; }
 .cloud-drift { animation: cloudDrift 34s ease-in-out infinite alternate; }
 .hero-birds { animation: birdsFloat 9s ease-in-out infinite alternate; }
+.meditator-aura { animation: auraBreathe 6.6s ease-in-out infinite; }
+.meditator-body { animation: meditatorBreathe 5.8s ease-in-out infinite; }
+.dantian-glow { animation: dantianPulse 3.6s ease-in-out infinite; }
+.qi-streams {
+  animation: qiStreamsGlow 6.4s ease-in-out infinite;
+  filter: drop-shadow(0 0 2.5px rgba(255, 235, 166, 0.55));
+}
+.qi-stream {
+  stroke-width: 1.4;
+  stroke-dasharray: 2.5 11;
+  opacity: 0.72;
+  animation: qiStream 4.8s linear infinite;
+}
+.qi-stream.is-alt { animation-duration: 6.4s; animation-delay: -2.2s; opacity: 0.6; }
+.qi-stream.is-slow { animation-duration: 8s; animation-delay: -3.6s; opacity: 0.48; }
+.qi-mote-flow { pointer-events: none; }
 
 .breath-wrap {
-  position: relative;
+  position: absolute;
+  left: 0; right: 0; bottom: -8px;
   display: flex;
   justify-content: center;
-  margin-top: -60px;
+  margin-top: 0;
   z-index: 4;
   isolation: isolate;
   pointer-events: none;
@@ -472,7 +489,7 @@ p, h1, h2, h3, h4 { font-family: inherit; }
 .breath-halo {
   position: absolute;
   left: 50%; top: 50%;
-  width: 188px; height: 188px;
+  width: 164px; height: 164px;
   transform: translate(-50%, -50%);
   border-radius: 50%;
   background: radial-gradient(circle, rgba(176, 146, 94, 0.17) 0%, rgba(176, 146, 94, 0.07) 38%, transparent 68%);
@@ -482,7 +499,7 @@ p, h1, h2, h3, h4 { font-family: inherit; }
 .breath-orb {
   position: relative;
   z-index: 1;
-  width: 130px; height: 130px;
+  width: 112px; height: 112px;
   pointer-events: auto;
   display: flex;
   flex-direction: column;
@@ -532,13 +549,13 @@ p, h1, h2, h3, h4 { font-family: inherit; }
   pointer-events: none;
   border: 1px solid rgba(170, 140, 86, 0.29);
 }
-.orb-ring-one { top: -14px; right: -14px; bottom: -14px; left: -14px; border-style: dashed; animation: slowSpin 46s linear infinite; opacity: 0.75; }
-.orb-ring-two { top: -24px; right: -24px; bottom: -24px; left: -24px; border-color: rgba(170, 140, 86, 0.16); }
+.orb-ring-one { top: -12px; right: -12px; bottom: -12px; left: -12px; border-style: dashed; animation: slowSpin 46s linear infinite; opacity: 0.75; }
+.orb-ring-two { top: -21px; right: -21px; bottom: -21px; left: -21px; border-color: rgba(170, 140, 86, 0.16); }
 .orb-kicker {
   position: relative;
   z-index: 2;
   margin-bottom: 1px;
-  font-size: 9px;
+  font-size: 8px;
   line-height: 1.4;
   letter-spacing: 0.22em;
   opacity: 0.65;
@@ -547,7 +564,7 @@ p, h1, h2, h3, h4 { font-family: inherit; }
 .orb-title {
   position: relative;
   z-index: 2;
-  font-size: 29px;
+  font-size: 25px;
   line-height: 1.25;
   font-weight: 600;
   letter-spacing: 0.17em;
@@ -557,8 +574,8 @@ p, h1, h2, h3, h4 { font-family: inherit; }
 .orb-gain {
   position: relative;
   z-index: 2;
-  margin-top: 2px;
-  font-size: 10px;
+  margin-top: 1px;
+  font-size: 9px;
   line-height: 1.45;
   letter-spacing: 0.015em;
   color: rgba(248, 239, 214, 0.8);
@@ -3635,12 +3652,12 @@ p, h1, h2, h3, h4 { font-family: inherit; }
   .resource-cult strong { font-size: 13.5px; }
   .resource-item small { font-size: 8.5px; }
   .practice-heading h1 { font-size: 34px; }
-  .hero-panel { height: 216px; }
-  .breath-wrap { margin-top: -56px; }
-  .breath-orb { width: 122px; height: 122px; }
-  .orb-title { font-size: 27px; }
-  .orb-ring-one { top: -13px; right: -13px; bottom: -13px; left: -13px; }
-  .orb-ring-two { top: -21px; right: -21px; bottom: -21px; left: -21px; }
+  .hero-panel { height: 262px; }
+  .breath-wrap { bottom: -6px; margin-top: 0; }
+  .breath-orb { width: 104px; height: 104px; }
+  .orb-title { font-size: 23px; }
+  .orb-ring-one { top: -11px; right: -11px; bottom: -11px; left: -11px; }
+  .orb-ring-two { top: -19px; right: -19px; bottom: -19px; left: -19px; }
   .cultivation-card, .garden-card, .alchemy-card { padding-left: 13px; padding-right: 13px; }
   .cultivation-value strong { font-size: 26px; }
   .scroll-card { padding-left: 13px; padding-right: 13px; }
@@ -3749,6 +3766,26 @@ p, h1, h2, h3, h4 { font-family: inherit; }
   .sect-rank-conds > * + *, .sect-rank-next > * + * { margin-left: 6px; }
   .sect-rank-next > * + * { margin-top: 4px; }
   .sect-rank-conds > * + * { margin-left: 4px; }
+}
+@keyframes auraBreathe {
+  0%, 100% { opacity: 0.72; }
+  50% { opacity: 1; }
+}
+@keyframes meditatorBreathe {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-1.1px); }
+}
+@keyframes dantianPulse {
+  0%, 100% { opacity: 0.68; }
+  50% { opacity: 1; }
+}
+@keyframes qiStream {
+  from { stroke-dashoffset: 22; }
+  to { stroke-dashoffset: 0; }
+}
+@keyframes qiStreamsGlow {
+  0%, 100% { opacity: 0.78; }
+  50% { opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
