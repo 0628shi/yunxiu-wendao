@@ -2306,7 +2306,7 @@ p, h1, h2, h3, h4 { font-family: inherit; }
   background: rgba(242, 230, 206, 0.12);
   color: rgba(247, 239, 221, 0.76);
 }
-.chapter-list, .sect-list {
+.chapter-list, .map-list, .sect-list {
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -2388,6 +2388,74 @@ p, h1, h2, h3, h4 { font-family: inherit; }
   margin-top: 10px;
   padding-top: 9px;
   border-top: 1px dashed rgba(47, 68, 56, 0.14);
+}
+.map-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px dashed rgba(47, 68, 56, 0.14);
+}
+.map-fact {
+  display: inline-flex;
+  align-items: baseline;
+  margin: 0 10px 4px 0;
+  color: var(--ink-faint);
+  font-size: 9px;
+  line-height: 1.6;
+  letter-spacing: 0.012em;
+}
+.map-fact strong {
+  margin-left: 3px;
+  color: var(--ink-soft);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.map-fact.is-level {
+  margin-left: 0;
+  padding: 1px 7px;
+  border: 1px solid rgba(160, 74, 53, 0.22);
+  border-radius: 999px;
+  background: rgba(160, 74, 53, 0.055);
+  color: var(--cinnabar-deep);
+  font-weight: 600;
+}
+.map-fact.is-level strong { color: var(--cinnabar); }
+.map-monster-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 3px;
+}
+.map-monster-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  margin: 0 6px 5px 0;
+  padding: 2px 7px;
+  border: 1px solid rgba(38, 58, 47, 0.07);
+  border-radius: 8px;
+  background: rgba(236, 231, 219, 0.48);
+  color: var(--ink-soft);
+  font-size: 9.5px;
+  line-height: 1.55;
+  white-space: nowrap;
+}
+.map-monster-chip small {
+  margin-left: 4px;
+  color: var(--cinnabar);
+  font-size: 8px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.map-monster-dot {
+  flex: 0 0 auto;
+  width: 4px; height: 4px;
+  margin-right: 4px;
+  border-radius: 50%;
+  background: rgba(160, 74, 53, 0.5);
 }
 .route-node {
   display: flex;
@@ -2473,6 +2541,8 @@ p, h1, h2, h3, h4 { font-family: inherit; }
   box-shadow: none;
 }
 .chapter-card.is-locked .chapter-intro,
+.chapter-card.is-locked .map-facts,
+.chapter-card.is-locked .map-monster-list,
 .chapter-card.is-locked .chapter-route,
 .chapter-card.is-locked .chapter-seal { opacity: 0.58; }
 .chapter-card.is-current {
@@ -2483,6 +2553,10 @@ p, h1, h2, h3, h4 { font-family: inherit; }
   background: linear-gradient(150deg, rgba(246, 243, 233, 0.9), rgba(235, 238, 226, 0.82));
 }
 .chapter-card.is-complete .chapter-seal { border-color: rgba(60, 91, 73, 0.32); color: var(--moss-deep); background: rgba(72, 100, 83, 0.055); }
+.chapter-card.is-gifted {
+  background: linear-gradient(150deg, rgba(246, 243, 233, 0.9), rgba(235, 238, 226, 0.82));
+}
+.chapter-card.is-gifted .chapter-seal { border-color: rgba(60, 91, 73, 0.32); color: var(--moss-deep); background: rgba(72, 100, 83, 0.055); }
 .finished-note {
   margin-top: 11px;
   padding: 12px 13px;

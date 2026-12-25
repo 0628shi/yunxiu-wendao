@@ -628,7 +628,7 @@ test("角色面板：四维属性、实时加点、未分配点角标与青囊�
   await closeWithCleanErrors(ctx);
 });
 
-test("山外除祟：随机遇怪、攻击选择、三战剧情与首通奖励", async () => {
+test("地图历练：随机遇怪按地图等级、初猎馈赠只发一次、后面的地图按修为解锁", async () => {
   const ctx = await openPage();
   const { page } = ctx;
   await seed(page, makeSave((s) => {
@@ -641,35 +641,42 @@ test("山外除祟：随机遇怪、攻击选择、三战剧情与首通奖励",
   await nav(page, "adventure");
   const firstCard = page.locator("[data-chapter-card='qinglan']");
   assert.equal(await firstCard.evaluate((el) => el.classList.contains("is-current")), true);
+  assert.equal(await firstCard.getAttribute("data-map-level"), "1");
   assert.deepEqual(await firstCard.locator(".loc-btn > span").allTextContents(), ["静修", "寻宝", "猎杀妖兽"]);
-  assert.deepEqual(await firstCard.locator(".route-name").allTextContents(), ["猎杀妖兽", "猎杀妖兽", "白面狐妖"]);
+  assert.equal(await firstCard.locator(".route-name").count(), 0, "不再显示三战路线/守关者");
+  const facts = await firstCard.locator(".map-facts").textContent();
+  assert.match(facts, /地图等级 Lv\.1/);
+  assert.match(facts, /妖兽等级 Lv\.1–3/);
+  assert.match(facts, /出没 4 种 · 随机遇怪/);
+  const map = engine.MAPS[0];
+  assert.equal(map.id, "qinglan");
+  const chips = await firstCard.locator(".map-monster-chip").allTextContents();
+  assert.equal(chips.length, 4);
+  for (const enemy of map.monsters) {
+    assert.ok(chips.some((text) => text.includes(enemy.name) && text.includes("Lv." + enemy.level)), "地图卡应列出 " + enemy.name + " 及其等级");
+  }
+  assert.equal(await firstCard.locator("[data-loc-hunt-note]").textContent(), "随机遇怪 · Lv.1–3");
+  assert.match(await firstCard.locator(".chapter-reward").textContent(), /初猎馈赠 · 属性点 \+1 · 灵石 \+40 · 灵气 \+120 · 青元草 \+3/);
   const nextLocked = page.locator("[data-chapter-card='heishui'] [data-action='explore-adventure']");
   assert.equal(await nextLocked.isDisabled(), true);
   assert.match(await nextLocked.textContent(), /炼气五层开启/);
   assert.equal(await page.locator("[data-chapter-card]").count(), 6);
 
-  const chapter = engine.ADVENTURES[0];
-  const wildPool = chapter.encounters.slice(0, 2).concat(engine.ADVENTURE_WILDS.qinglan);
-  const wildNames = wildPool.map((e) => e.name);
   const hpByName = {};
-  wildPool.concat(chapter.encounters[2]).forEach((e) => { hpByName[e.name] = e.hp; });
+  map.monsters.forEach((enemy) => { hpByName[enemy.name] = enemy.hp; });
   const seen = new Set();
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 2; i++) {
     await page.locator("[data-chapter-card='qinglan'] [data-action='explore-adventure']").click();
     await page.waitForSelector(".battle-modal");
     const enemyName = await page.locator("#battleIntroTitle").textContent();
-    if (i < 2) {
-      assert.ok(wildNames.includes(enemyName), "前两次应随机遇到本卷野生妖物，实际 " + enemyName);
-      seen.add(enemyName);
-      assert.match(await page.locator(".battle-modal .modal-kicker").textContent(), /偶遇/);
-    } else {
-      assert.equal(enemyName, "白面狐妖", "第三胜必遇守关者");
-      assert.match(await page.locator(".battle-modal .modal-kicker").textContent(), /守关者/);
-    }
-    assert.match(await page.locator(".battle-modal .modal-kicker").textContent(), new RegExp("第 " + (i + 1) + " / 3 战"));
+    assert.ok(map.monsters.some((enemy) => enemy.name === enemyName), "每次只能随机遇见青岚山四种妖兽之一，实际 " + enemyName);
+    seen.add(enemyName);
+    const kicker = await page.locator(".battle-modal .modal-kicker").textContent();
+    assert.match(kicker, /边陲小镇 · 初见妖踪 · 地图 Lv\.1 · 妖兽 Lv\.[1-3]/);
+    assert.ok(!/守关者|第 \d+ \/ 3 战|偶遇/.test(kicker), "不再使用副本式进度/守关文案");
     assert.equal(await page.locator(".duel-side").count(), 2);
-    assert.match(await page.locator(".battle-story").textContent(), /。/, "战前应有剧情文字");
-    assert.equal(await page.locator(".duel-arts").textContent().then((t) => /引气剑诀/.test(t)), true, "战前应显示已运转的术法");
+    assert.match(await page.locator(".battle-story").textContent(), /。/, "战前应有妖兽故事文字");
+    assert.match(await page.locator(".duel-arts").textContent(), /引气剑诀/, "战前应显示已运转的术法");
     const attackBtn = page.locator("[data-action='fight-adventure']");
     const fleeBtn = page.locator("[data-action='flee-adventure']");
     assert.equal(await attackBtn.textContent(), "攻击");
@@ -678,83 +685,76 @@ test("山外除祟：随机遇怪、攻击选择、三战剧情与首通奖励",
     assert.equal(await fleeBtn.isVisible(), true);
     assert.equal(await attackBtn.isEnabled(), true);
     assert.equal(await fleeBtn.isEnabled(), true);
-    if (i === 1) await screenshot(page, "battle-intro.png");
+    if (i === 0) await screenshot(page, "map-intro.png");
     await attackBtn.click();
     await page.waitForSelector(".battle-result-modal");
     const resultTitle = await page.locator("#battleResultTitle").textContent();
-    if (i < 2) assert.equal(resultTitle, "胜 · " + enemyName);
-    else assert.equal(resultTitle, "了结 · 青岚狐影");
+    if (i === 0) assert.equal(resultTitle, "初猎 · 青岚山");
+    else assert.equal(resultTitle, "胜 · " + enemyName, "初猎之后再次获胜只显示普通胜利");
     assert.ok(await page.locator("#battleLog .log-line").count() > 0, "应有斗法实录");
     assert.equal(await page.locator(".duel-result-row.is-enemy strong").textContent(), "0 / " + hpByName[enemyName]);
-    if (i === 2) {
-      const logText = await page.locator("#battleLog").textContent();
-      assert.match(logText, /引气剑诀/, "术法应在斗法中自动运转并留下实录");
-      assert.ok(await page.locator("#battleLog .log-line.is-art").count() > 0);
-    }
-    if (i === 0) await screenshot(page, "battle-result.png");
-    if (i === 2) {
-      const ending = await page.locator(".battle-ending").textContent();
-      assert.match(ending, /白面狐妖伏在松根下/);
-      const rewards = await page.locator(".battle-reward-line").textContent();
-      assert.match(rewards, /属性点 \+1/);
-      assert.match(rewards, /灵气 \+120/);
-      assert.match(rewards, /青元草 \+3/);
-      assert.match(rewards, /首通灵石 \+40/);
-      assert.match(rewards, /灵石 \+10/);
-      assert.match(rewards, /战利灵气 \+15/);
-      assert.match(rewards, /术法 · 青木回春诀/);
-      assert.match(rewards, /宝物 · 赤狐尾穗/);
+    assert.match(await page.locator("#battleLog").textContent(), /引气剑诀/, "引气剑诀应自动运转并留下实录");
+    assert.ok(await page.locator("#battleLog .log-line.is-art").count() > 0);
+    const rewardText = await page.locator(".battle-reward-line").textContent();
+    if (i === 0) {
+      assert.match(await page.locator(".battle-ending").textContent(), /初猎归来，山民赠你/);
+      assert.match(rewardText, /属性点 \+1/);
+      assert.match(rewardText, /灵气 \+120/);
+      assert.match(rewardText, /青元草 \+3/);
+      assert.match(rewardText, /初猎灵石 \+40/);
+      assert.match(rewardText, /灵石 \+10/);
+      assert.match(rewardText, /战利灵气 \+15/);
+      assert.match(rewardText, /术法 · 青木回春诀/);
+      assert.match(rewardText, /宝物 · 赤狐尾穗/);
       await screenshot(page, "adventure-clear.png");
     } else {
-      const rewardLine = page.locator(".battle-reward-line");
-      if (await rewardLine.count()) {
-        const rewardText = await rewardLine.textContent();
-        assert.ok(!/属性点|首通灵石|青元草/.test(rewardText), "未通关前不发首通奖励，只有猎杀战利品/凡品宝物");
-        assert.match(rewardText, /灵石 \+10/, "每次猎杀获胜都有本地点战利品");
-        assert.match(rewardText, /战利灵气 \+15/);
-      }
+      assert.ok(!/属性点|初猎灵石|青元草|术法 ·|赤狐尾穗/.test(rewardText), "再次猎杀不重复发初猎馈赠，只有战利品/凡品掉落");
+      assert.match(rewardText, /灵石 \+10/, "每次猎杀获胜都有本图战利品");
+      assert.match(rewardText, /战利灵气 \+15/);
+      await screenshot(page, "battle-result.png");
     }
     await page.locator(".battle-result-modal .primary-btn").click();
     await page.waitForFunction(() => !document.querySelector("#modalRoot").children.length);
     await settle(page, 180);
     const mid = await saved(page);
-    assert.equal(mid.adventure.progress.qinglan, i + 1);
     assert.equal(mid.adventure.explorations, i + 1);
     assert.equal(mid.adventure.attempts, i + 1);
+    assert.equal(mid.adventure.wins, i + 1);
     assert.equal(mid.adventure.flees, 0);
+    assert.equal(mid.adventure.gifted.qinglan, true, "第一次获胜后该图已领初猎馈赠");
+    assert.equal(mid.adventure.progress, undefined, "不再存副本进度");
+    assert.equal(mid.adventure.clears, undefined, "不再存副本通关计数");
   }
+  assert.ok(seen.size >= 1);
   const state = await saved(page);
-  assert.equal(state.adventure.progress.qinglan, 3);
-  assert.equal(state.adventure.clears, 1);
-  assert.equal(state.adventure.wins, 3);
-  assert.equal(state.adventure.attempts, 3);
-  assert.equal(state.adventure.explorations, 3);
-  assert.equal(state.adventure.flees, 0);
-  assert.ok(state.attrs.free >= 1, "首通 +1 属性点（若机缘另有属性点只会更多）");
-  assert.ok(state.attrEarned >= 8);
-  assert.ok(state.qi >= 120);
+  assert.equal(state.adventure.wins, 2);
+  assert.equal(state.adventure.attempts, 2);
+  assert.equal(state.adventure.explorations, 2);
+  assert.equal(state.adventure.gifted.qinglan, true);
+  assert.equal(state.adventure.progress, undefined);
+  assert.equal(state.adventure.clears, undefined);
+  assert.ok(state.attrs.free >= 1, "初猎 +1 属性点（若机缘另有属性点只会更多）");
+  assert.ok(state.qi >= 150, "两次猎杀战利品 30 + 初猎灵气 120");
+  assert.ok(state.stones >= 60, "两次猎杀战利品 20 + 初猎灵石 40");
   assert.ok(state.herbs >= 3);
-  assert.ok(state.stones >= 70, "三战战利 30 + 首通 40 灵石");
-  assert.equal(state.journal[0].title, "了结 · 青岚狐影");
+  assert.equal(state.journal.filter((j) => j.title === "初猎 · 青岚山").length, 1, "初猎纪事只写一次");
   assert.deepEqual(state.arts.learned, ["qi_blade", "spring_heal"]);
   assert.deepEqual(state.arts.equipped, ["qi_blade", "spring_heal"]);
   assert.ok(state.treasures.owned.includes("redfox_tassel"));
-  if (state.treasures.owned.includes("spirit_seal")) {
-    assert.equal(state.treasures.equipped.accessory, "spirit_seal", "普通掉落先占了饰物栏时，首通宝物不会自动替换");
-  } else {
-    assert.equal(state.treasures.equipped.accessory, "redfox_tassel", "饰物栏为空时首通宝物应自动装备");
-  }
-  assert.equal(await firstCard.evaluate((el) => el.classList.contains("is-complete")), true);
-  assert.equal(await firstCard.locator('[data-action="explore-adventure"]').isEnabled(), true, "已了结的历练地仍可狩猎");
-  assert.match(await firstCard.locator("[data-loc-hunt-note]").textContent(), /仍可狩猎/);
+  assert.equal(state.treasures.equipped.accessory, "redfox_tassel", "初猎宝物先入空囊，之后的凡品/机缘不强行替换");
+  assert.equal(await firstCard.evaluate((el) => el.classList.contains("is-gifted")), true);
+  assert.equal(await firstCard.evaluate((el) => el.classList.contains("is-current")), false);
+  assert.equal(await firstCard.locator('[data-action="explore-adventure"]').isEnabled(), true, "初猎后同一张地图仍可无限随机遇怪");
+  assert.equal(await firstCard.locator("[data-loc-hunt-note]").textContent(), "随机遇怪 · Lv.1–3");
+  assert.equal(await page.locator(".route-name").count(), 0);
   assert.equal(await page.locator("#advBadge").isVisible(), true);
-  assert.equal(await page.locator("#advBadge").textContent(), "1");
+  assert.equal(Number(await page.locator("#advBadge").textContent()), state.attrs.free);
   assert.match(await page.locator('[data-action="adventure-mode"][data-mode="adventure"] .subnav-count').textContent(), /1\/6/);
-  assert.deepEqual(await page.locator("[data-chapter-card='qinglan'] .route-name").allTextContents(), ["猎杀妖兽", "猎杀妖兽", "白面狐妖"]);
+  assert.match(await firstCard.locator(".chapter-progress-note").textContent(), /初猎馈赠已领/);
   await closeWithCleanErrors(ctx);
 });
 
-test("山外除祟：战败只显示退走提示，不扣资源、不推进进度", async () => {
+test("地图猎杀：战败只显示退走提示，不扣资源、不发初猎馈赠", async () => {
   const ctx = await openPage();
   const { page } = ctx;
   await seed(page, makeSave((s) => {
@@ -763,14 +763,28 @@ test("山外除祟：战败只显示退走提示，不扣资源、不推进进�
     s.attrs = { free: 5, physique: 0, spirit: 0, sense: 0, agility: 0 };
     s.attrEarned = 7;
     s.qi = 50; s.herbs = 4;
-    s.adventure.progress.qinglan = 2;
   }));
   await nav(page, "adventure");
   const hunt = page.locator("[data-chapter-card='qinglan'] [data-action='explore-adventure']");
-  assert.match(await hunt.locator("[data-loc-hunt-note]").textContent(), /守关者 · 第 3 战/);
-  await hunt.click();
-  await page.waitForSelector(".battle-modal");
-  assert.equal(await page.locator("#battleIntroTitle").textContent(), "白面狐妖");
+  assert.equal(await hunt.locator("[data-loc-hunt-note]").textContent(), "随机遇怪 · Lv.1–3");
+  // 随机遇怪按地图等级给出四种妖兽；反复敛息退走，直到随机遇见白面狐妖再迎战。
+  // 这也是新版本想验证的：任何一只妖物都能被随机遇到，不再要「先打两战才能遇守关者」。
+  let enemyName = "";
+  let fled = 0;
+  for (let i = 0; i < 40 && enemyName !== "白面狐妖"; i++) {
+    await hunt.click();
+    await page.waitForSelector(".battle-modal");
+    enemyName = await page.locator("#battleIntroTitle").textContent();
+    assert.ok(["赤尾小狐", "守谷山魈", "白面狐妖", "迷路月兔"].includes(enemyName), "只能遇到青岚山地图的妖兽：" + enemyName);
+    assert.match(await page.locator(".battle-modal .modal-kicker").textContent(), /地图 Lv\.1 · 妖兽 Lv\.[1-3]/);
+    if (enemyName !== "白面狐妖") {
+      await page.locator("[data-action='flee-adventure']").click();
+      await page.waitForFunction(() => !document.querySelector("#modalRoot").children.length);
+      await settle(page, 140);
+      fled++;
+    }
+  }
+  assert.equal(enemyName, "白面狐妖", "40 次随机遇怪内应能遇见白面狐妖");
   await page.locator("[data-action='fight-adventure']").click();
   await page.waitForSelector(".battle-result-modal");
   assert.equal(await page.locator("#battleResultTitle").textContent(), "且退一步");
@@ -781,15 +795,17 @@ test("山外除祟：战败只显示退走提示，不扣资源、不推进进�
   await page.locator(".battle-result-modal .primary-btn").click();
   await page.waitForFunction(() => !document.querySelector("#modalRoot").children.length);
   const state = await saved(page);
-  assert.equal(state.adventure.progress.qinglan, 2, "战败不推进进度");
-  assert.equal(state.adventure.clears, 0);
+  assert.equal(state.adventure.gifted.qinglan, false, "战败不发初猎馈赠");
+  assert.equal(state.adventure.progress, undefined);
+  assert.equal(state.adventure.clears, undefined);
   assert.equal(state.adventure.wins, 0);
-  assert.equal(state.adventure.attempts, 1);
-  assert.equal(state.adventure.explorations, 1);
-  assert.equal(state.adventure.flees, 0);
+  assert.equal(state.adventure.attempts, 1, "仅白面狐妖这一场算斗法");
+  assert.equal(state.adventure.explorations, fled + 1);
+  assert.equal(state.adventure.flees, fled, "此前每次敛息退走记一次遁走");
   assert.equal(state.attrs.free, 5, "战败不扣属性点");
   assert.equal(state.qi >= 50, true, "战败不扣灵气");
   assert.equal(state.herbs, 4, "战败不扣灵草");
+  assert.equal(state.stones, 0);
   await closeWithCleanErrors(ctx);
 });
 
@@ -891,7 +907,9 @@ test("旧存档迁移：进入游戏先补选词条，按经历境界补齐属�
   assert.equal(state.traits.chosen, true);
   assert.equal(state.attrEarned, Game.attrPointsByRealm(5));
   assert.equal(state.attrs.free, Game.attrPointsByRealm(5), "旧存档无已分配属性，全部补发为未分配点");
-  assert.deepEqual(state.adventure.progress, { qinglan: 0, heishui: 0, jianzhong: 0, yunmeng: 0, guixu: 0, tianmen: 0 });
+  assert.deepEqual(state.adventure.gifted, { qinglan: false, heishui: false, jianzhong: false, yunmeng: false, guixu: false, tianmen: false });
+  assert.equal(state.adventure.progress, undefined);
+  assert.equal(state.adventure.clears, undefined);
   assert.deepEqual(state.sect.progress, { waimen: 0, neimen: 0, zhenzhuan: 0, shouxi: 0, zhanglao: 0 });
   assert.ok(state.qi >= 900);
   assert.ok(state.herbs >= 12);
@@ -900,10 +918,13 @@ test("旧存档迁移：进入游戏先补选词条，按经历境界补齐属�
   await nav(page, "adventure");
   assert.equal(await page.locator("[data-chapter-card]").count(), 6);
   assert.equal(await page.locator("[data-chapter-card='qinglan']").evaluate((el) => el.classList.contains("is-current")), true);
-  const second = page.locator("[data-chapter-card='heishui'] [data-action='explore-adventure']");
-  assert.equal(await second.isDisabled(), true);
-  assert.match(await second.textContent(), /先了结前章/, "境界够但前一卷未了结时，不可直接跳卷");
-  assert.equal(state.version, 4);
+  // 旧档境界炼气六层：青岚山与黑水泽都直接可按等级进入，不用先了结前一图。
+  assert.equal(await page.locator("[data-chapter-card='heishui'] [data-action='explore-adventure']").isEnabled(), true);
+  const locked = page.locator("[data-chapter-card='jianzhong'] [data-action='explore-adventure']");
+  assert.equal(await locked.isDisabled(), true);
+  assert.match(await locked.textContent(), /炼气八层开启/);
+  assert.equal(await page.locator("[data-chapter-card='heishui']").evaluate((el) => el.classList.contains("is-current")), true);
+  assert.equal(state.version, 5);
   assert.equal(state.sect.contribution, 0);
   assert.equal(Game.getSectRank(state).name, "记名弟子");
   assert.equal(state.formation.level, 0);
@@ -926,8 +947,8 @@ test("高境界与多视口：五页与宗门模式无横向溢出，截图留�
       s.traits.id = "huigen";
       s.attrs = { free: 5, physique: 7, spirit: 6, sense: 7, agility: 3 };
       s.attrEarned = e.Game.attrPointsByRealm(12);
-      s.adventure.progress = { qinglan: 3, heishui: 3, jianzhong: 2, yunmeng: 0, guixu: 0, tianmen: 0 };
-      s.adventure.attempts = 8; s.adventure.wins = 8; s.adventure.clears = 2; s.adventure.explorations = 12; s.adventure.flees = 2;
+      s.adventure.gifted = { qinglan: true, heishui: true, jianzhong: false, yunmeng: false, guixu: false, tianmen: false };
+      s.adventure.attempts = 8; s.adventure.wins = 8; s.adventure.explorations = 12; s.adventure.flees = 2;
       s.adventure.trainings = 6; s.adventure.seeks = 5; s.adventure.fortunes = 2;
       s.adventure.trainReadyAt = now - 1000; s.adventure.seekReadyAt = now - 1000;
       s.sect.progress = { waimen: 3, neimen: 1, zhenzhuan: 0, shouxi: 0, zhanglao: 0 };
@@ -953,7 +974,7 @@ test("高境界与多视口：五页与宗门模式无横向溢出，截图留�
       e.Game.addJournal(s, "realm", "破境 · 金丹初期", REALMS[12].quote, now - 2 * 3600 * 1000, "破境");
       e.Game.addJournal(s, "travel", "见闻 · 残桥", TRAVELS[1].notes[2].text, now - 5 * 3600 * 1000, "落霞古渡");
       e.Game.addJournal(s, "pill", "丹成 · 结金丹", "一点金性，凝作丹田明珠。", now - 9 * 3600 * 1000, "丹房");
-      e.Game.addJournal(s, "adventure", "了结 · 黑水瘟祟", e.ADVENTURES[1].outro, now - 14 * 3600 * 1000, "山外除祟");
+      e.Game.addJournal(s, "adventure", "初猎 · 黑水泽", e.MAPS[1].giftText, now - 14 * 3600 * 1000, "山外初猎");
       e.Game.addJournal(s, "sect", "夺魁 · 外门魁首", e.SECT_TIERS[0].outro, now - 20 * 3600 * 1000, "宗门大比");
     });
   }
@@ -1005,12 +1026,14 @@ test("高境界与多视口：五页与宗门模式无横向溢出，截图留�
           assert.equal(await page.locator("[data-adv-points]").textContent(), "可分配 5 点");
           assert.equal(await page.locator("[data-adv-attr='sense']").textContent(), "9", "神识 7 点 + 慧根 2 点");
           assert.equal(await page.locator("[data-chapter-card]").count(), 6);
-          assert.equal(await page.locator("[data-chapter-card='qinglan']").evaluate((el) => el.classList.contains("is-complete")), true);
+          assert.equal(await page.locator("[data-chapter-card='qinglan']").evaluate((el) => el.classList.contains("is-gifted")), true);
           assert.equal(await page.locator("[data-chapter-card='jianzhong']").evaluate((el) => el.classList.contains("is-current")), true);
-          assert.match(await page.locator("[data-chapter-card='jianzhong'] [data-loc-hunt-note]").textContent(), /守关者 · 第 3 战/);
-          const lockedNext = page.locator("[data-chapter-card='yunmeng']");
+          assert.match(await page.locator("[data-chapter-card='jianzhong']").textContent(), /地图等级 Lv\.7/);
+          assert.match(await page.locator("[data-chapter-card='jianzhong'] [data-loc-hunt-note]").textContent(), /随机遇怪 · Lv\.7–9/);
+          assert.equal(await page.locator("[data-chapter-card='jianzhong'] .map-monster-chip").count(), 4);
+          const lockedNext = page.locator("[data-chapter-card='guixu']");
           assert.equal(await lockedNext.locator("[data-action='explore-adventure']").isDisabled(), true);
-          assert.match(await lockedNext.locator("[data-action='explore-adventure']").textContent(), /需先了结前章/);
+          assert.match(await lockedNext.locator("[data-action='explore-adventure']").textContent(), /金丹中期开启/);
         }
         await screenshot(page, `rich-393-${tab}.png`);
       }
@@ -1086,8 +1109,8 @@ test("个人面板：顶栏入口、根骨加点、术法运转与宝物更换",
     s.arts.equipped = ["qi_blade", "spring_heal"];
     s.treasures.owned = ["bamboo_charm", "spirit_seal", "redfox_tassel"];
     s.treasures.equipped = { weapon: null, armor: "bamboo_charm", accessory: "redfox_tassel" };
-    s.adventure.progress.qinglan = 3;
-    s.adventure.clears = 1; s.adventure.wins = 3; s.adventure.attempts = 3;
+    s.adventure.gifted.qinglan = true;
+    s.adventure.wins = 3; s.adventure.attempts = 3;
     s.adventure.explorations = 5; s.adventure.flees = 2;
   }));
   await nav(page, "adventure");
@@ -1122,7 +1145,7 @@ test("个人面板：顶栏入口、根骨加点、术法运转与宝物更换",
   assert.match(await page.locator(".speed-breakdown").textContent(), /当前修炼速度×1\.00/, "基础 1.00；此角色尚未参悟功法与布阵");
   assert.equal(await page.locator("[data-profile-records] .panel-record").count(), 12);
   const recordText = await page.locator("[data-profile-records]").textContent();
-  assert.match(recordText, /山外了结1 \/ 6/);
+  assert.match(recordText, /已探地图1 \/ 6/);
   assert.match(recordText, /遁走次数2/);
   assert.match(recordText, /已学术法3 \/ 7/);
   assert.match(recordText, /已得宝物3 \/ 18/);
@@ -1214,7 +1237,7 @@ test("个人面板：顶栏入口、根骨加点、术法运转与宝物更换",
   await closeWithCleanErrors(ctx);
 });
 
-test("山外历练：随机偶遇后可以逃跑，不扣资源、不推进进度", async () => {
+test("地图历练：随机遇怪后敛息退走，不扣资源、不发初猎馈赠", async () => {
   const ctx = await openPage();
   const { page } = ctx;
   await seed(page, makeSave((s) => {
@@ -1227,12 +1250,12 @@ test("山外历练：随机偶遇后可以逃跑，不扣资源、不推进进�
   await nav(page, "adventure");
   const firstCard = page.locator("[data-chapter-card='qinglan']");
   const hunt = firstCard.locator("[data-action='explore-adventure']");
-  assert.match(await hunt.locator("[data-loc-hunt-note]").textContent(), /随机遇怪 · 第 1 \/ 3 战/);
+  assert.equal(await hunt.locator("[data-loc-hunt-note]").textContent(), "随机遇怪 · Lv.1–3");
   await hunt.click();
   await page.waitForSelector(".battle-modal");
   const firstEnemy = await page.locator("#battleIntroTitle").textContent();
-  assert.ok(["赤尾小狐", "守谷山魈", "迷路月兔"].includes(firstEnemy), "应随机遇到本卷野生妖物");
-  assert.match(await page.locator(".battle-modal .modal-kicker").textContent(), /第 1 \/ 3 战 · 偶遇/);
+  assert.ok(["赤尾小狐", "守谷山魈", "白面狐妖", "迷路月兔"].includes(firstEnemy), "应随机遇到青岚山妖兽池里的妖兽");
+  assert.match(await page.locator(".battle-modal .modal-kicker").textContent(), /地图 Lv\.1 · 妖兽 Lv\.[1-3]/);
   assert.equal(await page.locator(".encounter-tip").isVisible(), true);
   await screenshot(page, "adventure-encounter.png");
   const qiBefore = (await saved(page)).qi;
@@ -1241,7 +1264,8 @@ test("山外历练：随机偶遇后可以逃跑，不扣资源、不推进进�
   await settle(page, 200);
   assert.match(await page.locator("#toast").textContent(), /敛息退走，未动干戈/);
   let state = await saved(page);
-  assert.equal(state.adventure.progress.qinglan, 0, "逃跑不推进进度");
+  assert.equal(state.adventure.gifted.qinglan, false, "逃跑不触发初猎馈赠");
+  assert.equal(state.adventure.progress, undefined);
   assert.equal(state.adventure.wins, 0);
   assert.equal(state.adventure.attempts, 0, "逃跑不算一场斗法");
   assert.equal(state.adventure.explorations, 1);
@@ -1249,20 +1273,21 @@ test("山外历练：随机偶遇后可以逃跑，不扣资源、不推进进�
   assert.ok(state.qi >= qiBefore, "逃跑不扣灵气");
   assert.equal(state.herbs, 1, "逃跑不扣灵草");
   assert.equal(await firstCard.locator("[data-action='explore-adventure']").isEnabled(), true);
-  assert.match(await firstCard.locator("[data-loc-hunt-note]").textContent(), /随机遇怪 · 第 1 \/ 3 战/);
+  assert.equal(await firstCard.locator("[data-loc-hunt-note]").textContent(), "随机遇怪 · Lv.1–3");
 
   await firstCard.locator("[data-action='explore-adventure']").click();
   await page.waitForSelector(".battle-modal");
   const secondEnemy = await page.locator("#battleIntroTitle").textContent();
-  assert.ok(["赤尾小狐", "守谷山魈", "迷路月兔"].includes(secondEnemy));
+  assert.ok(["赤尾小狐", "守谷山魈", "白面狐妖", "迷路月兔"].includes(secondEnemy));
   await page.locator("[data-action='fight-adventure']").click();
   await page.waitForSelector(".battle-result-modal");
-  assert.equal(await page.locator("#battleResultTitle").textContent(), "胜 · " + secondEnemy);
+  assert.equal(await page.locator("#battleResultTitle").textContent(), "初猎 · 青岚山", "逃跑后第一次获胜才发初猎馈赠");
   await page.locator(".battle-result-modal .primary-btn").click();
   await page.waitForFunction(() => !document.querySelector("#modalRoot").children.length);
   await settle(page, 180);
   state = await saved(page);
-  assert.equal(state.adventure.progress.qinglan, 1);
+  assert.equal(state.adventure.gifted.qinglan, true);
+  assert.equal(state.adventure.progress, undefined);
   assert.equal(state.adventure.wins, 1);
   assert.equal(state.adventure.attempts, 1);
   assert.equal(state.adventure.explorations, 2);
@@ -1501,5 +1526,67 @@ test("宗门：弟子品阶、接取与交差任务、贡献阁兑换宝物", as
   assert.equal(await page.locator("[data-shop-item='sect_crest'] .entry-btn").textContent(), "已拥有");
   assert.match(await page.locator("[data-shop-item='legacy_sword'] .entry-btn").textContent(), /贡献不足/);
   await screenshot(page, "sect-shop.png");
+  await closeWithCleanErrors(ctx);
+});
+
+test("地图选择：境界足够时可自由选择高等级地图，随机遇怪只来自该地图的妖兽池", async () => {
+  const ctx = await openPage();
+  const { page } = ctx;
+  await seed(page, makeSave((s, now, e) => {
+    s.realm = 7;
+    s.traits.id = "swordbone";
+    s.attrs = { free: 0, physique: 5, spirit: 6, sense: 4, agility: 4 };
+    s.attrEarned = e.Game.attrPointsByRealm(7);
+  }));
+  await nav(page, "adventure");
+  assert.equal(await page.locator("[data-chapter-card]").count(), 6);
+  const qinglan = page.locator("[data-chapter-card='qinglan']");
+  const heishui = page.locator("[data-chapter-card='heishui']");
+  const jianzhong = page.locator("[data-chapter-card='jianzhong']");
+  assert.equal(await qinglan.evaluate((el) => el.classList.contains("is-current")), true, "青岚山尚未初猎");
+  assert.equal(await heishui.evaluate((el) => el.classList.contains("is-current")), true, "境界够即可直接选择黑水泽");
+  assert.equal(await jianzhong.evaluate((el) => el.classList.contains("is-current")), true, "落霞古战场也按境界直接开放");
+  assert.equal(await page.locator("[data-chapter-card='yunmeng']").evaluate((el) => el.classList.contains("is-locked")), true);
+  assert.match(await heishui.locator(".map-facts").textContent(), /地图等级 Lv\.4/);
+  assert.match(await heishui.locator(".map-facts").textContent(), /妖兽等级 Lv\.4–6/);
+  assert.match(await heishui.locator(".chapter-reward").textContent(), /初猎馈赠 · 属性点 \+1 · 灵石 \+120 · 灵气 \+900 · 青元草 \+5/);
+  assert.equal(await heishui.locator(".map-monster-chip").count(), 4);
+  assert.equal(await heishui.locator("[data-loc-hunt-note]").textContent(), "随机遇怪 · Lv.4–6");
+
+  const map = engine.MAP_BY_ID.heishui;
+  const names = map.monsters.map((enemy) => enemy.name);
+  await heishui.locator("[data-action='explore-adventure']").click();
+  await page.waitForSelector(".battle-modal");
+  const enemyName = await page.locator("#battleIntroTitle").textContent();
+  assert.ok(names.includes(enemyName), "选择黑水泽后只能遇见黑水泽的妖兽，实际 " + enemyName);
+  assert.ok(!["赤尾小狐", "守谷山魈", "白面狐妖", "迷路月兔"].includes(enemyName));
+  assert.match(await page.locator(".battle-modal .modal-kicker").textContent(), /魔兽山野 · 毒瘴泽地 · 地图 Lv\.4 · 妖兽 Lv\.[4-6]/);
+  await page.locator("[data-action='fight-adventure']").click();
+  await page.waitForSelector(".battle-result-modal");
+  assert.equal(await page.locator("#battleResultTitle").textContent(), "初猎 · 黑水泽");
+  const rewards = await page.locator(".battle-reward-line").textContent();
+  assert.match(rewards, /属性点 \+1/);
+  assert.match(rewards, /初猎灵石 \+120/);
+  assert.match(rewards, /灵石 \+22/);
+  assert.match(rewards, /战利灵气 \+45/);
+  assert.match(rewards, /灵气 \+900/);
+  assert.match(rewards, /青元草 \+5/);
+  assert.match(rewards, /术法 · 玄龟护体诀/);
+  assert.match(rewards, /宝物 · 玄水鳞甲/);
+  await page.locator(".battle-result-modal .primary-btn").click();
+  await page.waitForFunction(() => !document.querySelector("#modalRoot").children.length);
+  await settle(page, 220);
+  const state = await saved(page);
+  assert.equal(state.adventure.gifted.heishui, true);
+  assert.equal(state.adventure.gifted.qinglan, false, "没有先初猎青岚山，也能独立领取黑水泽的初猎馈赠");
+  assert.equal(state.adventure.progress, undefined);
+  assert.equal(state.adventure.clears, undefined);
+  assert.equal(state.adventure.wins, 1);
+  assert.ok(state.arts.learned.includes("tortoise_guard"));
+  assert.ok(state.treasures.owned.includes("blackwater_scale"));
+  assert.equal(await heishui.evaluate((el) => el.classList.contains("is-gifted")), true);
+  assert.equal(await qinglan.evaluate((el) => el.classList.contains("is-current")), true, "未选择的青岚山保持待初猎");
+  assert.match(await page.locator('[data-action="adventure-mode"][data-mode="adventure"] .subnav-count').textContent(), /1\/6/);
+  await screenshot(page, "adventure-map-heishui.png");
   await closeWithCleanErrors(ctx);
 });

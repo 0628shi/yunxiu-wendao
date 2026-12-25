@@ -870,7 +870,7 @@
   function adventureSubnavHtml(s) {
     var stats = Game.getStats(s);
     var modes = [
-      { id: "adventure", label: "山外历练", count: stats.adventureClears + "/" + E.ADVENTURES.length },
+      { id: "adventure", label: "山外地图", count: stats.mapsGifted + "/" + E.MAPS.length },
       { id: "sect", label: "宗门", count: stats.sectRankShort }
     ];
     return '<div class="subnav" role="group" aria-label="历练玩法">' + modes.map(function (mode) {
@@ -895,37 +895,44 @@
 
   function chapterCardHtml(chapter) {
     var s = app.state;
-    var status = Game.getAdventureStatus(s, chapter.id);
+    var status = Game.getMapStatus(s, chapter.id);
     var numeral = ["壹", "贰", "叁", "肆", "伍", "陆"][chapter.index] || String(chapter.index + 1);
-    var cardClass = status.completed ? "is-complete" : (status.lockedReason ? "is-locked" : "is-current");
-    var statusClass = status.completed ? " is-done" : (status.lockedReason ? " is-locked" : "");
-    var statusLabel = status.completed ? "已了结" :
-      (status.lockedReason === "previous" ? "先了结前章" : (status.lockedReason === "realm" ? "未启" : (status.progress > 0 ? status.progress + " / " + status.total : "待启")));
+    var cardClass = status.lockedReason ? "is-locked" : (status.gifted ? "is-gifted" : "is-current");
+    var statusClass = status.gifted ? " is-done" : (status.lockedReason ? " is-locked" : "");
+    var statusLabel = status.lockedReason ? "未启" : (status.gifted ? "已探" : "可往");
     var reward = chapter.reward;
-    var rewardText = status.completed
-      ? "已得 · 属性点 +" + reward.attrPoints + " · 灵石 +" + fmtInt(reward.stones || 0) + " · 灵气 +" + fmtInt(reward.qi) + " · 青元草 +" + fmtInt(reward.herbs)
-      : "首通 · <strong>属性点 +" + reward.attrPoints + "</strong> · 灵石 +" + fmtInt(reward.stones || 0) + " · 灵气 +" + fmtInt(reward.qi) + " · 青元草 +" + fmtInt(reward.herbs);
+    var rewardText = (status.gifted ? "初猎馈赠已得 · " : "初猎馈赠 · ") +
+      (status.gifted ? "" : "<strong>") + "属性点 +" + reward.attrPoints + (status.gifted ? "" : "</strong>") +
+      " · 灵石 +" + fmtInt(reward.stones || 0) + " · 灵气 +" + fmtInt(reward.qi) + " · 青元草 +" + fmtInt(reward.herbs);
     var locked = !!status.lockedReason;
-    var lockText = status.lockedReason === "realm" ? E.REALMS[chapter.unlockStage].name + "开启" : (status.lockedReason === "previous" ? "需先了结前章" : "");
-    var routeNames = ["猎杀妖兽", "猎杀妖兽", chapter.encounters[chapter.encounters.length - 1].name];
-    var huntSub = locked ? lockText :
-      (status.completed ? "已了结 · 仍可狩猎" : (status.nextIsBoss ? "守关者 · 第 " + status.total + " 战" : "随机遇怪 · 第 " + (status.progress + 1) + " / " + status.total + " 战"));
+    var lockText = locked ? E.REALMS[chapter.unlockStage].name + "开启" : "";
+    var range = chapter.monsterLevelRange;
+    var huntSub = locked ? lockText : "随机遇怪 · Lv." + range[0] + "–" + range[1];
+    var monsterChips = chapter.monsters.map(function (enemy) {
+      return '<span class="map-monster-chip"><span class="map-monster-dot" aria-hidden="true"></span>' +
+        escapeHtml(enemy.name) + '<small>Lv.' + enemy.level + '</small></span>';
+    }).join("");
     var disabledAttr = locked ? ' data-locked="true" disabled' : "";
-    return '<article class="card chapter-card ' + cardClass + '" data-chapter-card="' + chapter.id + '">' +
+    return '<article class="card chapter-card map-card ' + cardClass + '" data-chapter-card="' + chapter.id + '" data-map-level="' + chapter.level + '">' +
       '<div class="chapter-head">' +
-        '<span class="chapter-seal" aria-hidden="true"><small>山外</small><span>' + numeral + '</span></span>' +
+        '<span class="chapter-seal" aria-hidden="true"><small>地图</small><span>' + numeral + '</span></span>' +
         '<div class="chapter-title-wrap">' +
-          '<p class="eyebrow">' + escapeHtml(chapter.volume + ' · ' + chapter.subtitle) + '</p>' +
-          '<div class="chapter-title-row"><h3>' + escapeHtml(chapter.title) + '</h3><span class="chapter-status' + statusClass + '">' + statusLabel + '</span></div>' +
+          '<p class="eyebrow">' + escapeHtml(chapter.subtitle) + '</p>' +
+          '<div class="chapter-title-row"><h3>' + escapeHtml(chapter.name) + '</h3><span class="chapter-status' + statusClass + '">' + statusLabel + '</span></div>' +
           '<p class="chapter-intro">' + escapeHtml(chapter.intro) + '</p>' +
         '</div>' +
       '</div>' +
-      '<div class="chapter-route" aria-label="猎杀妖兽三胜，第三胜必遇守关者">' + chapterRouteHtml(routeNames, status.progress, !locked) + '</div>' +
+      '<div class="map-facts">' +
+        '<span class="map-fact is-level">地图等级 <strong>Lv.' + chapter.level + '</strong></span>' +
+        '<span class="map-fact">妖兽等级 <strong>Lv.' + range[0] + '–' + range[1] + '</strong></span>' +
+        '<span class="map-fact">出没 ' + chapter.monsters.length + ' 种 · 随机遇怪</span>' +
+      '</div>' +
+      '<div class="map-monster-list" aria-label="' + escapeHtml(chapter.name) + '出没的妖兽">' + monsterChips + '</div>' +
       '<div class="chapter-foot">' +
         '<span class="chapter-reward">' + rewardText + '</span>' +
-        '<span class="chapter-progress-note">' + (locked ? lockText : (status.completed ? "首通已领" : "狩猎进度 " + status.progress + " / " + status.total)) + '</span>' +
+        '<span class="chapter-progress-note">' + (locked ? lockText : (status.gifted ? "初猎馈赠已领" : "尚未初猎 · 首胜得馈赠")) + '</span>' +
       '</div>' +
-      '<div class="location-actions" role="group" aria-label="在' + escapeHtml(chapter.title) + '历练">' +
+      '<div class="location-actions" role="group" aria-label="在' + escapeHtml(chapter.name) + '历练">' +
         '<button class="loc-btn" type="button" data-action="train-location" data-chapter="' + chapter.id + '"' + disabledAttr + '>' +
           '<span>静修</span><small data-loc-cd="train">' + (locked ? "未启" : "凝神静修") + '</small>' +
         '</button>' +
@@ -1103,21 +1110,21 @@
     } else {
       panel = s.realm < 1
         ? lockedView("cave", "icon-adventure", "山外有路，尚待出庐",
-          "破入炼气二层，便可下山历练。每一处历练地都可静修、寻宝或猎杀妖兽：静修稳取修为，寻宝多得灵石与机缘，猎杀妖兽则随机遇敌，可迎战也可敛息退走；第三胜必遇守关者，首通了结得属性点、术法、灵石与宝物。", "炼气二层开启")
-        : '<div class="chapter-list">' + E.ADVENTURES.map(chapterCardHtml).join("") + '</div>' +
-          (stats.adventureClears >= E.ADVENTURES.length ? '<div class="finished-note"><strong>六卷皆了</strong><p>山外六处历练地都已了结；仍可回去静修、寻宝、狩猎妖兽，碰一碰山中机缘。</p></div>' : "");
+          "破入炼气二层，便可下山闯荡。山外六张地图按修为开启，各有自己的地图等级与妖兽等级范围；进入后可静修、寻宝或猎杀妖兽，每次猎杀随机遇见本图四种妖兽之一，可迎战也可退走。每张地图初次猎杀获胜可得初猎馈赠（属性点、术法、宝物与灵石）。", "炼气二层开启")
+        : '<div class="map-list">' + E.MAPS.map(chapterCardHtml).join("") + '</div>' +
+          (stats.mapsGifted >= E.MAPS.length ? '<div class="finished-note"><strong>六图皆探</strong><p>山外六张地图都已初猎，仍可随时回去静修、寻宝、狩猎妖兽，碰一碰山中机缘。</p></div>' : "");
     }
     root.innerHTML =
       '<header class="page-heading">' +
         '<p class="eyebrow">山外山 · 宗内门</p>' +
         '<h2>历练</h2>' +
-        '<p class="page-lede">山外有路，宗内有阶。去某处福地静修、寻宝，或猎杀妖兽碰一碰机缘；回宗接任务、换宝物、登台比试。</p>' +
+        '<p class="page-lede">山外六图，择地而往。地图等级决定出没妖兽的等级；可静修养气、寻宝积灵石，或猎杀妖兽碰一碰机缘。回宗接任务、换宝物、登台比试。</p>' +
       '</header>' +
       characterCardHtml() +
       adventureSubnavHtml(s) +
       panel +
       '<div class="stat-grid three" aria-label="历练小计">' +
-        '<div class="stat-cell"><span>山外了结</span><strong>' + stats.adventureClears + ' / ' + E.ADVENTURES.length + '</strong></div>' +
+        '<div class="stat-cell"><span>已探地图</span><strong>' + stats.mapsGifted + ' / ' + E.MAPS.length + '</strong></div>' +
         '<div class="stat-cell"><span>宗门夺魁</span><strong>' + stats.sectClears + ' / ' + E.SECT_TIERS.length + '</strong></div>' +
         '<div class="stat-cell"><span>修炼速度</span><strong data-adv-speed>' + fmtSpeed(stats.cultivationSpeed) + '</strong></div>' +
       '</div>';
@@ -1395,7 +1402,7 @@
     var records = [
       ["入山", fmtInt(stats.day) + " 日"],
       ["吐纳", fmtInt(stats.taps) + " 次"],
-      ["山外了结", stats.adventureClears + " / " + E.ADVENTURES.length],
+      ["已探地图", stats.mapsGifted + " / " + E.MAPS.length],
       ["宗门夺魁", stats.sectClears + " / " + E.SECT_TIERS.length],
       ["宗门品阶", stats.sectRank],
       ["累计贡献", fmtInt(stats.earnedContribution)],
@@ -1464,7 +1471,7 @@
       '</div>';
     }).join("");
     return '<p class="panel-hint">术法按回合自动运转，不耗灵气；至多同时运转 ' + E.ART_SLOTS + ' 门，可在此收功或更换。已悟得 ' +
-      s.arts.learned.length + ' / ' + E.ARTS.length + ' 门：每一卷首通、以及炼气二层的第一次破境，都会留下一门术法。</p>' +
+      s.arts.learned.length + ' / ' + E.ARTS.length + ' 门：每张地图的初猎馈赠、以及炼气二层的第一次破境，都会留下一门术法。</p>' +
       '<div class="equip-slots">' + slots + '</div>' + entries;
   }
 
@@ -1487,10 +1494,10 @@
         '<button class="entry-btn' + (equipped ? " is-remove" : "") + '" type="button" data-action="toggle-treasure" data-treasure="' + item.id + '">' + (equipped ? "卸下" : "装备") + '</button>' +
       '</div>';
     }).join("");
-    return '<p class="panel-hint">山外首通、宗门夺魁、贡献阁兑换，或寻宝、遇怪时的偶得，都会留下宝物。已得 ' + s.treasures.owned.length + ' / ' + E.TREASURES.length +
+    return '<p class="panel-hint">地图初猎馈赠、宗门夺魁、贡献阁兑换，或寻宝、遇怪时的偶得，都会留下宝物。已得 ' + s.treasures.owned.length + ' / ' + E.TREASURES.length +
       ' 件；每一类可佩一件，同类更换即自动替换，无需花费。</p>' +
       '<div class="equip-slots three">' + slots + '</div>' +
-      (entries || '<div class="panel-empty">尚未寻得宝物。入山除祟、参加宗门大比，寻常遇怪时也可能掉落——不妨先去「历练」走一遭。</div>');
+      (entries || '<div class="panel-empty">尚未寻得宝物。去山外地图初猎、参加宗门大比，寻常遇怪时也可能掉落——不妨先去「历练」走一遭。</div>');
   }
 
   function openProfileModal(focusSelector) {
@@ -1604,17 +1611,16 @@
 
   function battleIntroBody(info, mode, id) {
     var isAdventure = mode === "adventure";
-    var index = isAdventure ? info.progress : info.index;
     var kicker = isAdventure
-      ? info.chapter.subtitle + (info.huntingGround ? " · 猎场" : " · 第 " + (index + 1) + " / " + info.total + " 战" + (info.boss ? " · 守关者" : " · 偶遇"))
-      : "宗门大比 · " + info.tier.name + " · 第 " + (index + 1) + " / " + info.total + " 场";
+      ? info.map.subtitle + " · 地图 Lv." + info.map.level + " · 妖兽 Lv." + info.enemy.level
+      : "宗门大比 · " + info.tier.name + " · 第 " + (info.index + 1) + " / " + info.total + " 场";
     var actions;
     if (isAdventure) {
-      actions = '<p class="encounter-tip">可迎战，也可敛息退走。逃跑不扣资源、不推进进度；属性不变时，此战结局不会改变。</p>' +
+      actions = '<p class="encounter-tip">可迎战，也可敛息退走。逃跑不扣资源、不记胜场；此图妖兽按地图等级随机出现，属性不变时同一只妖兽的结局不会改变。</p>' +
         '<div class="encounter-actions">' +
-          '<button class="primary-btn" type="button" data-action="fight-adventure" data-chapter="' + info.chapter.id +
+          '<button class="primary-btn" type="button" data-action="fight-adventure" data-chapter="' + info.map.id +
             '" data-encounter="' + escapeHtml(info.encounter.name) + '" data-autofocus>攻击</button>' +
-          '<button class="ghost-btn" type="button" data-action="flee-adventure" data-chapter="' + info.chapter.id + '">逃跑</button>' +
+          '<button class="ghost-btn" type="button" data-action="flee-adventure" data-chapter="' + info.map.id + '">逃跑</button>' +
         '</div>';
     } else {
       actions = '<button class="primary-btn" type="button" data-action="start-sect" data-tier="' + id + '" data-autofocus>迎战</button>';
@@ -1629,7 +1635,7 @@
   }
 
   function openEncounterModal(info) {
-    var member = modalShell("battle-intro", "battleIntroTitle", "battle-modal", battleIntroBody(info, "adventure", info.chapter.id));
+    var member = modalShell("battle-intro", "battleIntroTitle", "battle-modal", battleIntroBody(info, "adventure", info.mapId));
     openModal(member, "battle-intro");
   }
 
@@ -1638,7 +1644,7 @@
     var now = Date.now();
     var info = Game.exploreAdventure(app.state, chapterId, now);
     if (!info.ok) {
-      toast(info.reason === "previous" ? "先了结前一卷，再入此山" : (info.reason === "done" ? "此卷已了" : "境界未至，山门未开"));
+      toast("境界未至，此地妖兽太强，尚不可往");
       return;
     }
     app.dirty = true;
@@ -1646,7 +1652,7 @@
     renderAll();
     updateLive(now);
     openEncounterModal(info);
-    announce("入山探寻，遇见「" + info.enemy.name + "」。攻击还是逃跑？");
+    announce("进入" + info.mapName + "，随机遇见 Lv." + info.enemy.level + "「" + info.enemy.name + "」。攻击还是逃跑？");
   }
 
   function openSectIntro(tierId) {
@@ -1684,7 +1690,7 @@
       closeModal();
       renderAll();
       updateLive(now);
-      toast(res.reason === "previous" ? "需先了结前一关" : (res.reason === "done" ? "此关已了" : "境界未至，暂不可战"));
+      toast(res.reason === "encounter" ? "妖兽已去，重寻一次吧" : "境界未至，此地暂不可战");
       return;
     }
     finishBattle(res, now);
@@ -1704,7 +1710,7 @@
     Sound.tap();
     vibrate(6);
     toast("你敛息退走，未动干戈");
-    announce("你选择逃跑，敛息退走。未得战利品，进度未变。");
+    announce("你选择逃跑，敛息退走。未得战利品，也未受伤。");
   }
 
   function doStartSectBattle(tierId) {
@@ -1754,13 +1760,15 @@
   function openBattleResultModal(res) {
     var isAdventure = res.mode === "adventure";
     var win = !!res.win;
-    var complete = isAdventure ? !!res.chapterComplete : !!res.tierComplete;
+    var firstHunt = isAdventure && !!res.firstHunt;
+    var tierComplete = !isAdventure && !!res.tierComplete;
     var kicker = isAdventure
-      ? res.chapter.subtitle + (res.huntingGround ? " · 猎场" : " · 第 " + (res.index + 1) + " / " + res.total + " 战")
+      ? res.map.subtitle + " · 地图 Lv." + res.map.level + " · 妖兽 Lv." + res.enemy.level
       : "宗门大比 · " + res.tier.name + " · 第 " + (res.index + 1) + " / " + res.total + " 场";
-    var title = win
-      ? (complete ? (isAdventure ? "了结 · " + res.chapter.title : "夺魁 · " + res.tier.title) : "胜 · " + res.enemy.name)
-      : "且退一步";
+    var title;
+    if (!win) title = "且退一步";
+    else if (isAdventure) title = firstHunt ? "初猎 · " + res.map.name : "胜 · " + res.enemy.name;
+    else title = tierComplete ? "夺魁 · " + res.tier.title : "胜 · " + res.enemy.name;
     var note = win ? res.endingText : (res.timedOut
       ? "久持不下，你主动收手，留待来日再战。"
       : "你负伤退开，所幸道心未损。斗法点到为止，不伤性命。");
@@ -1771,12 +1779,18 @@
       if (res.huntLoot.stones > 0) chips.push('<span class="reward-pill is-stone">灵石 +' + fmtInt(res.huntLoot.stones) + '</span>');
       if (res.huntLoot.qi > 0) chips.push('<span class="reward-pill">战利灵气 +' + fmtInt(res.huntLoot.qi) + '</span>');
     }
-    if (complete && res.reward) {
-      if (!isAdventure && res.newTitle) chips.push('<span class="reward-pill is-title">称号 · ' + escapeHtml(res.newTitle) + '</span>');
+    if (firstHunt && res.gift) {
+      if (res.gift.attrPoints > 0) chips.push('<span class="reward-pill is-title">属性点 +' + res.gift.attrPoints + '</span>');
+      if (res.gift.qi > 0) chips.push('<span class="reward-pill">灵气 +' + fmtInt(res.gift.qi) + '</span>');
+      if (res.gift.herbs > 0) chips.push('<span class="reward-pill">青元草 +' + fmtInt(res.gift.herbs) + '</span>');
+      if (res.gift.stones > 0) chips.push('<span class="reward-pill is-stone">初猎灵石 +' + fmtInt(res.gift.stones) + '</span>');
+    }
+    if (!isAdventure && tierComplete && res.reward) {
+      if (res.newTitle) chips.push('<span class="reward-pill is-title">称号 · ' + escapeHtml(res.newTitle) + '</span>');
       if (res.reward.attrPoints > 0) chips.push('<span class="reward-pill is-title">属性点 +' + res.reward.attrPoints + '</span>');
       if (res.reward.qi > 0) chips.push('<span class="reward-pill">灵气 +' + fmtInt(res.reward.qi) + '</span>');
       if (res.reward.herbs > 0) chips.push('<span class="reward-pill">青元草 +' + fmtInt(res.reward.herbs) + '</span>');
-      if (res.reward.stones > 0) chips.push('<span class="reward-pill is-stone">首通灵石 +' + fmtInt(res.reward.stones) + '</span>');
+      if (res.reward.stones > 0) chips.push('<span class="reward-pill is-stone">首夺魁灵石 +' + fmtInt(res.reward.stones) + '</span>');
     }
     if (!isAdventure) {
       if (res.contributionEarned > 0) chips.push('<span class="reward-pill is-contribution">宗门贡献 +' + fmtInt(res.contributionEarned) + '</span>');
@@ -1806,7 +1820,8 @@
         '<div class="duel-result-row is-enemy"><div><span>' + escapeHtml(res.enemy.name) + '</span><strong>' + fmtInt(res.enemyHp) + ' / ' + fmtInt(res.enemyMaxHp) + '</strong></div><div class="hp-bar"><span style="width:' + enemyPct.toFixed(1) + '%"></span></div></div>' +
       '</div>' +
       '<details class="battle-log-wrap" open><summary>斗法实录 · ' + res.roundCount + ' 回合</summary><div class="battle-log" id="battleLog">' + logs + '</div></details>' +
-      '<button class="primary-btn" type="button" data-action="close-modal" data-autofocus>' + (win ? (complete ? "收剑入囊" : "收剑") : "先退一步") + '</button>';
+      '<button class="primary-btn" type="button" data-action="close-modal" data-autofocus>' +
+        (win ? (isAdventure ? (firstHunt ? "收下馈赠" : "收剑") : (tierComplete ? "收剑入囊" : "收剑")) : "先退一步") + '</button>';
     openModal(modalShell("battle-result", "battleResultTitle", "battle-modal battle-result-modal", body), "battle-result");
   }
 
@@ -1835,11 +1850,11 @@
 
   function openActionResultModal(res) {
     var isTrain = res.mode === "train";
-    var kicker = res.chapter.subtitle + " · " + (isTrain ? "静修" : "寻宝");
+    var kicker = res.map.subtitle + " · " + (isTrain ? "静修" : "寻宝");
     var title = isTrain ? "静修所得" : "寻宝归来";
     var story = isTrain
-      ? "你在「" + res.chapter.title + "」寻了一处背风的地方坐下，按功法运转周天。山气入息，修为在丹田里缓缓沉下去。"
-      : "你在「" + res.chapter.title + "」的旧径、石缝与树根之间细细搜寻，得了几样东西。";
+      ? "你在「" + res.map.name + "」寻了一处背风的地方坐下，按功法运转周天。山气入息，修为在丹田里缓缓沉下去。"
+      : "你在「" + res.map.name + "」的旧径、石缝与树根之间细细搜寻，得了几样东西。";
     var chips = [];
     if (isTrain) {
       if (res.cultivation > 0) chips.push(actionRewardChip("修为 +" + fmtAmount(res.cultivation), "is-cult"));
@@ -1851,8 +1866,8 @@
       (res.newTreasures || []).forEach(function (item) { chips.push(actionRewardChip("宝物 · " + item.name, "is-treasure")); });
     }
     var cooldownNote = isTrain
-      ? "需调息 " + formatDurationShort(E.TRAIN_COOLDOWN_SECONDS) + " 方可再次静修。静修所得与当前修炼速度、地点灵气浓度有关。"
-      : "此山气机需 " + formatDurationShort(E.SEEK_COOLDOWN_SECONDS) + " 方得再寻。寻宝必得灵石，偶得灵草、灵气、凡品宝物，运气好还会撞见机缘。";
+      ? "需调息 " + formatDurationShort(E.TRAIN_COOLDOWN_SECONDS) + " 方可再次静修。静修所得与当前修炼速度、地图灵韵有关。"
+      : "此图气机需 " + formatDurationShort(E.SEEK_COOLDOWN_SECONDS) + " 方得再寻。寻宝必得灵石，偶得灵草、灵气、凡品宝物，运气好还会撞见机缘。";
     var body =
       '<p class="modal-kicker">' + escapeHtml(kicker) + '</p>' +
       '<h3 class="battle-title is-win" id="actionResultTitle">' + title + '</h3>' +
@@ -1872,7 +1887,7 @@
     var res = Game.trainAtLocation(app.state, chapterId, now);
     if (!res.ok) {
       if (res.reason === "cooldown") toast("山中气机未定，尚需调息 " + fmtClockMs(res.remainingMs));
-      else if (res.reason === "realm" || res.reason === "previous") toast("此处历练地尚未开启");
+      else if (res.reason === "realm") toast("此处地图尚未开启");
       else toast("此刻无法静修");
       updateLive(now);
       return;
@@ -1884,7 +1899,7 @@
     renderAll();
     updateLive(now);
     openActionResultModal(res);
-    announce("在" + res.chapterName + "静修，修为 +" + fmtAmount(res.cultivation) + "，灵气 +" + fmtInt(res.qi) + "。");
+    announce("在" + res.mapName + "静修，修为 +" + fmtAmount(res.cultivation) + "，灵气 +" + fmtInt(res.qi) + "。");
   }
 
   function doSeekLocation(button) {
@@ -1894,7 +1909,7 @@
     var res = Game.seekAtLocation(app.state, chapterId, now);
     if (!res.ok) {
       if (res.reason === "cooldown") toast("此山气机未定，还需 " + fmtClockMs(res.remainingMs) + " 再寻");
-      else if (res.reason === "realm" || res.reason === "previous") toast("此处历练地尚未开启");
+      else if (res.reason === "realm") toast("此处地图尚未开启");
       else toast("此刻无法寻宝");
       updateLive(now);
       return;
@@ -1906,7 +1921,7 @@
     renderAll();
     updateLive(now);
     openActionResultModal(res);
-    announce("在" + res.chapterName + "寻宝，得灵石 " + res.stones + "。" + (res.fortune ? "机缘：" + res.fortune.title + "。" : ""));
+    announce("在" + res.mapName + "寻宝，得灵石 " + res.stones + "。" + (res.fortune ? "机缘：" + res.fortune.title + "。" : ""));
   }
 
   function doBuildFormation(button) {

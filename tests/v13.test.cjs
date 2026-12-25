@@ -145,7 +145,6 @@ test("静修：按当前修炼速度与地点加成立即得修为/灵气，调�
     assert.ok(fastRes.cultivation > res.cultivation * 2, "修炼速度 ×3.5 应明显高于基准");
 
     const deep = hero(4, "swordbone");
-    deep.adventure.progress.qinglan = 3;
     const deepRes = Game.trainAtLocation(deep, "heishui", T0);
     assert.equal(deepRes.ok, true);
     assert.equal(deepRes.cultivation, Math.round(Game.getEffects(deep).cultivationPerSec * 90 * 1.12), "第二处地点静修加成 +12%");
@@ -190,7 +189,6 @@ test("寻宝：花一次气机得灵石与随机附赠，3 分钟后可再寻；
 
     // 多次寻宝（每次跳过冷却）应该能覆盖灵草/灵气附赠与凡品宝物随机掉落（概率性内容）。
     const many = hero(4, "swordbone");
-    many.adventure.progress.qinglan = 3;
     let sawHerbs = false, sawQi = false, sawTreasure = false;
     for (let i = 0; i < 60; i++) {
       many.adventure.seekReadyAt = 0;

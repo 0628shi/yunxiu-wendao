@@ -1,7 +1,7 @@
 // 战斗数值参考：node tools/combat-sim.cjs [traitId|none] [samples]
 // 「均衡加点」按 体魄 → 灵性 → 神识 → 身法 的顺序轮流分配全部属性点。
 const engine = require("../app/src/main/assets/www/engine.js");
-const { Game, ADVENTURES, SECT_TIERS, REALMS } = engine;
+const { Game, MAPS, SECT_TIERS, REALMS } = engine;
 const { attrPointsByRealm, resolveBattle, getCombatStats } = Game;
 
 const traitId = process.argv[2] && process.argv[2] !== "none" ? process.argv[2] : null;
@@ -34,10 +34,10 @@ function winRate(realm, opponent, label, trait) {
 }
 
 console.log(`词条：${traitId || "无（均衡加点）"}；每个对手模拟 ${samples} 次\n`);
-console.log("== 山外除祟（按解锁境界）==");
-for (const chapter of ADVENTURES) {
-  console.log(`\n${chapter.volume} ${chapter.title}（${REALMS[chapter.unlockStage].name}开启）`);
-  for (const enc of chapter.encounters) winRate(chapter.unlockStage, enc, chapter.id, traitId);
+console.log("== 山外地图（按地图等级与解锁境界）==");
+for (const map of MAPS) {
+  console.log(`\n${map.name} Lv.${map.level}（${REALMS[map.unlockStage].name}开启；妖兽 Lv.${map.monsterLevelRange[0]}–${map.monsterLevelRange[1]}）`);
+  for (const enc of map.monsters) winRate(map.unlockStage, enc, map.id, traitId);
 }
 console.log("\n== 宗门大比（按解锁境界）==");
 for (const tier of SECT_TIERS) {

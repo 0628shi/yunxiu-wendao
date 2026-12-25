@@ -7,7 +7,7 @@ param(
 # - 在普通开发机或 CI 上，沿用已配置的 JAVA_HOME / ANDROID_HOME，并调用 gradlew
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
-$version = "1.3.0"
+$version = "1.4.0"
 $siblingEnv = Join-Path (Split-Path -Parent $root) "environment\.tools"
 
 if (-not $env:JAVA_HOME -and (Test-Path (Join-Path $siblingEnv "jdk"))) {

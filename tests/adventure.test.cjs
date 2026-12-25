@@ -6,7 +6,7 @@ const path = require("node:path");
 
 const engine = require(path.join(__dirname, "..", "app", "src", "main", "assets", "www", "engine.js"));
 const {
-  Game, REALMS, TRAITS, TRAIT_BY_ID, ATTRS, ATTR_KEYS, ADVENTURES, ADVENTURE_BY_ID,
+  Game, REALMS, TRAITS, TRAIT_BY_ID, ATTRS, ATTR_KEYS, MAPS, MAP_BY_ID,
   SECT_TIERS, SECT_BY_ID, INITIAL_ATTR_POINTS
 } = engine;
 
@@ -14,6 +14,13 @@ const T0 = 1_800_000_000_000;
 const KEYS = ["physique", "spirit", "sense", "agility"];
 const close = (a, b, eps) => assert.ok(Math.abs(a - b) <= (eps || 1e-8), `${a} ≈ ${b}`);
 const sum = (obj) => ATTR_KEYS.reduce((n, key) => n + (obj[key] || 0), 0);
+
+// 地图初猎/猎杀的概率类断言需要可重复；临时关掉机缘概率，用完恢复。
+function withoutFortunes(fn) {
+  const saved = { ...engine.FORTUNE_CHANCE };
+  Object.keys(saved).forEach((key) => { engine.FORTUNE_CHANCE[key] = 0; });
+  try { return fn(); } finally { Object.assign(engine.FORTUNE_CHANCE, saved); }
+}
 
 function withOffers(ids) {
   const state = Game.createState(T0);
@@ -55,7 +62,7 @@ test("词条池与初始状态：六道缘法、三选一、初始 5 点属性",
   assert.equal(s.attrs.free, INITIAL_ATTR_POINTS);
   assert.equal(s.attrEarned, INITIAL_ATTR_POINTS);
   assert.deepEqual(s.attrs, { free: 5, physique: 0, spirit: 0, sense: 0, agility: 0 });
-  assert.deepEqual(s.adventure.progress, { qinglan: 0, heishui: 0, jianzhong: 0, yunmeng: 0, guixu: 0, tianmen: 0 });
+  assert.deepEqual(s.adventure.gifted, { qinglan: false, heishui: false, jianzhong: false, yunmeng: false, guixu: false, tianmen: false });
   assert.deepEqual(s.sect.progress, { waimen: 0, neimen: 0, zhenzhuan: 0, shouxi: 0, zhanglao: 0 });
   assert.equal(Game.getPlayerTitle(s), "无名散修");
 
@@ -196,35 +203,40 @@ test("词条修行效果：清静心 +5% 修为，青囊传人每畦多收 1 株
   assert.equal(herb.herbs, 9);
 });
 
-test("山外除祟：按境界与前后卷解锁，不可跳过顺序", () => {
+test("地图历练：按境界自由择图，无前后卷与守关顺序", () => {
   const s = Game.createState(T0);
   s.traits.chosen = true;
   s.traits.id = "swordbone";
-  assert.equal(Game.getAdventureStatus(s, "qinglan").lockedReason, "realm");
+  assert.equal(Game.getMapStatus(s, "qinglan").lockedReason, "realm");
   assert.equal(Game.challengeAdventure(s, "qinglan", T0).reason, "realm");
   assert.equal(s.adventure.attempts, 0, "未解锁时不应消耗挑战次数");
   assert.equal(Game.challengeAdventure(s, "nope", T0).reason, "unknown");
 
   s.realm = 1;
-  assert.equal(Game.getAdventureStatus(s, "qinglan").canChallenge, true);
-  assert.equal(Game.getAdventureStatus(s, "qinglan").lockedReason, null);
+  assert.equal(Game.getMapStatus(s, "qinglan").canHunt, true);
+  assert.equal(Game.getMapStatus(s, "qinglan").lockedReason, null);
   s.realm = 7;
-  assert.equal(Game.getAdventureStatus(s, "heishui").lockedReason, "previous");
+  assert.equal(Game.getMapStatus(s, "heishui").lockedReason, null, "炼气八层可以自由前往黑水泽，不需要先了结青岚山");
+  assert.equal(Game.getMapStatus(s, "jianzhong").lockedReason, null);
+  assert.equal(Game.getMapStatus(s, "yunmeng").lockedReason, "realm");
+  assert.equal(Game.getMapStatus(s, "heishui").gifted, false);
+  assert.equal(Game.getMapStatus(s, "yunmeng").map.level, 10);
   s.realm = 16;
-  assert.equal(Game.getAdventureStatus(s, "heishui").lockedReason, "previous");
-  assert.equal(Game.challengeAdventure(s, "heishui", T0).reason, "previous");
-  s.adventure.progress.qinglan = 3;
-  assert.equal(Game.getAdventureStatus(s, "heishui").canChallenge, true);
-  assert.equal(Game.getAdventureStatus(s, "jianzhong").lockedReason, "previous");
-  for (const chapter of ADVENTURES) {
-    assert.ok(chapter.encounters.length === 3, chapter.id);
-    assert.ok(chapter.reward.attrPoints >= 1);
+  for (const id of ["qinglan", "heishui", "jianzhong", "yunmeng", "guixu", "tianmen"]) {
+    const status = Game.getMapStatus(s, id);
+    assert.equal(status.lockedReason, null, id + " 在境界足够时应直接可往");
+    assert.equal(status.gifted, false);
+  }
+  for (const map of MAPS) {
+    assert.equal(map.monsters.length, 4, map.id + " 每次应从四种妖兽中随机");
+    assert.ok(map.reward.attrPoints >= 1);
+    assert.equal(map.requires, undefined, "地图之间没有前后依赖");
   }
 });
 
 test("回合制斗法确定性：同属性同种子重演同一结果，日志与气血自洽", () => {
   const player = Game.getCombatStats(referenceFighter(4, "swordbone"));
-  const enemy = ADVENTURE_BY_ID.heishui.encounters[1];
+  const enemy = MAP_BY_ID.heishui.monsters[1];
   const a = Game.resolveBattle(player, enemy, 123456789);
   const b = Game.resolveBattle(player, enemy, 123456789);
   assert.deepEqual(a, b, "相同种子应完全可复现");
@@ -242,7 +254,7 @@ test("回合制斗法确定性：同属性同种子重演同一结果，日志�
   assert.ok(lose.enemyHp > 0);
 });
 
-test("山外除祟：弱修士会战败且不扣资源，完成三战后首通奖励只发一次", () => {
+test("地图猎杀：初猎馈赠只在首次获胜时发放；弱修士落败不扣资源", () => {
   const s = Game.createState(T0);
   s.realm = 1;
   s.traits.chosen = true;
@@ -250,68 +262,65 @@ test("山外除祟：弱修士会战败且不扣资源，完成三战后首通�
   s.attrs = { free: 7, physique: 0, spirit: 0, sense: 0, agility: 0 };
   s.attrEarned = 7;
   s.qi = 50; s.herbs = 4;
-  s.adventure.progress.qinglan = 2;
-  const lost = Game.challengeAdventure(s, "qinglan", T0);
-  assert.equal(lost.ok, true);
-  assert.equal(lost.win, false);
-  assert.equal(lost.lost, true);
-  assert.equal(lost.chapterComplete, false);
-  assert.equal(s.adventure.progress.qinglan, 2);
-  assert.equal(s.adventure.clears, 0);
-  assert.equal(s.adventure.wins, 0);
-  assert.equal(s.adventure.attempts, 1);
-  assert.equal(s.qi, 50);
-  assert.equal(s.herbs, 4);
-  assert.equal(lost.reward, null);
-  const again = Game.challengeAdventure(s, "qinglan", T0);
-  assert.deepEqual(again.rounds, lost.rounds, "属性不变时，再战结局与过程不变");
-  assert.equal(s.adventure.attempts, 2);
+  withoutFortunes(() => {
+    const lost = Game.fightAdventureEncounter(s, "qinglan", "白面狐妖", T0);
+    assert.equal(lost.ok, true);
+    assert.equal(lost.win, false);
+    assert.equal(lost.lost, true);
+    assert.equal(lost.firstHunt, false);
+    assert.equal(lost.gift, null);
+    assert.equal(s.adventure.gifted.qinglan, false);
+    assert.equal(s.adventure.wins, 0);
+    assert.equal(s.adventure.attempts, 1);
+    assert.equal(s.qi, 50);
+    assert.equal(s.herbs, 4);
+    assert.equal(s.stones, 0);
+    const again = Game.fightAdventureEncounter(s, "qinglan", "白面狐妖", T0);
+    assert.deepEqual(again.rounds, lost.rounds, "属性不变时，同一张地图同一妖兽的结局与过程不变");
+    assert.equal(s.adventure.attempts, 2);
 
-  const hero = referenceFighter(1, "swordbone");
-  hero.qi = 0; hero.herbs = 0; hero.stones = 0;
-  const rewards = [];
-  for (let i = 0; i < 3; i++) {
-    const beforeQi = hero.qi, beforeHerbs = hero.herbs, beforeStones = hero.stones;
-    const res = Game.challengeAdventure(hero, "qinglan", T0);
-    assert.equal(res.ok, true);
-    assert.equal(res.win, true, "剑骨 + 均衡加点应能通过第 " + (i + 1) + " 战");
-    assert.equal(res.index, i);
-    assert.equal(res.rounds.length > 0, true);
-    assert.equal(hero.adventure.progress.qinglan, i + 1);
-    assert.deepEqual(res.huntLoot, { stones: 10, qi: 15 }, "每次猎杀获胜都发本地点战利品");
-    assert.equal(hero.qi, beforeQi + 15 + (i === 2 ? 120 : 0), "守关首通在战利品之外另发 120 灵气");
-    assert.equal(hero.stones, beforeStones + 10 + (i === 2 ? 40 : 0), "守关首通另发 40 灵石");
-    if (i < 2) {
-      assert.equal(res.reward, null, "前两战不发首通奖励");
-      assert.equal(hero.herbs, beforeHerbs);
-    } else {
-      rewards.push(res);
-    }
-  }
-  const final = rewards[0];
-  assert.equal(final.chapterComplete, true);
-  assert.deepEqual(final.reward, { qi: 120, herbs: 3, attrPoints: 1, stones: 40 });
-  assert.equal(hero.adventure.progress.qinglan, 3);
-  assert.equal(hero.adventure.clears, 1);
-  assert.equal(hero.adventure.wins, 3);
-  assert.equal(hero.adventure.attempts, 3);
-  assert.ok(hero.qi >= 165, "三战战利品 45 + 首通灵气 120（若途中遇机缘只会更多）");
-  assert.ok(hero.stones >= 70, "三战灵石 30 + 首通灵石 40");
-  assert.ok(hero.herbs >= 3);
-  assert.ok(hero.attrs.free >= 1, "首通属性点已发放");
-  assert.ok(hero.attrEarned >= Game.attrPointsByRealm(1) + 1);
-  assert.equal(final.endingText, ADVENTURE_BY_ID.qinglan.outro);
-  assert.equal(hero.journal[0].title, "了结 · 青岚狐影");
-  assert.equal(hero.journal[0].type, "adventure");
-  assert.equal(Game.getAdventureStatus(hero, "qinglan").completed, true);
-  assert.equal(Game.getAdventureStatus(hero, "qinglan").canHunt, true, "已了结的历练地仍可狩猎");
-  const extra = Game.challengeAdventure(hero, "qinglan", T0);
-  assert.equal(extra.ok, true);
-  assert.equal(extra.huntingGround, true);
-  assert.equal(extra.chapterComplete, false, "已了结地点再狩猎不会重复首通");
-  assert.equal(extra.reward, null);
-  assert.equal(hero.adventure.clears, 1);
-  assert.equal(hero.adventure.progress.qinglan, 3);
+    const hero = referenceFighter(1, "swordbone");
+    hero.qi = 0; hero.herbs = 0; hero.stones = 0;
+    const first = Game.fightAdventureEncounter(hero, "qinglan", "赤尾小狐", T0);
+    assert.equal(first.ok, true);
+    assert.equal(first.win, true);
+    assert.equal(first.firstHunt, true, "该图首次猎杀获胜即发初猎馈赠");
+    assert.deepEqual(first.gift, { qi: 120, herbs: 3, attrPoints: 1, stones: 40 });
+    assert.deepEqual(first.huntLoot, { stones: 10, qi: 15 }, "初猎馈赠之外仍发本图猎杀战利品");
+    assert.equal(hero.adventure.gifted.qinglan, true);
+    assert.equal(hero.adventure.wins, 1);
+    assert.equal(hero.adventure.attempts, 1);
+    assert.equal(hero.qi, 135, "0 + 猎杀 15 + 初猎 120");
+    assert.equal(hero.stones, 50, "0 + 猎杀 10 + 初猎 40");
+    assert.equal(hero.herbs, 3);
+    assert.equal(hero.attrs.free, 1, "初猎馈赠属性点已发放");
+    assert.equal(hero.attrEarned, Game.attrPointsByRealm(1) + 1);
+    assert.ok(first.newArts.some((art) => art.id === "spring_heal"), "初猎青岚山赠青木回春诀");
+    assert.ok(hero.arts.learned.includes("spring_heal"));
+    assert.ok(hero.treasures.owned.includes("redfox_tassel"), "初猎青岚山赠赤狐尾穗");
+    assert.equal(hero.treasures.equipped.accessory, "redfox_tassel", "初猎宝物先入空囊，再判凡品掉落");
+    assert.ok(first.endingText.includes(MAP_BY_ID.qinglan.giftText), "初猎结果应显示馈赠文字");
+    assert.equal(hero.journal[0].title, "初猎 · 青岚山");
+    assert.equal(hero.journal[0].type, "adventure");
+    assert.equal(hero.journal[0].kicker, "山外初猎");
+    assert.equal(Game.getMapStatus(hero, "qinglan").gifted, true);
+    assert.equal(Game.getMapStatus(hero, "qinglan").canHunt, true, "初猎后仍可无限随机遇怪");
+
+    const second = Game.fightAdventureEncounter(hero, "qinglan", "赤尾小狐", T0);
+    assert.equal(second.ok, true);
+    assert.equal(second.win, true);
+    assert.equal(second.firstHunt, false, "同一张地图第二次获胜不再发初猎馈赠");
+    assert.equal(second.gift, null);
+    assert.deepEqual(second.huntLoot, { stones: 10, qi: 15 });
+    assert.deepEqual(second.newArts, [], "不会重复领悟同一地图术法");
+    assert.equal(hero.adventure.wins, 2);
+    assert.equal(hero.adventure.attempts, 2);
+    assert.equal(hero.qi, 150);
+    assert.equal(hero.stones, 60);
+    assert.equal(hero.attrs.free, 1, "再次猎杀不重复给属性点");
+    assert.equal(hero.journal[0].title, "初猎 · 青岚山", "第二次获胜不重复写初猎纪事");
+    assert.equal(Game.getMapStatus(hero, "qinglan").gifted, true);
+  });
 });
 
 test("宗门大比：炼气三层起逐擂夺魁，首夺魁得称号与属性点", () => {
@@ -384,7 +393,7 @@ test("旧档迁移：无新字段的 v1 存档补发属性点并要求补选词�
   assert.equal(loaded.traits.offered.length, 3);
   assert.equal(new Set(loaded.traits.offered).size, 3);
   assert.ok(loaded.traits.offered.every((id) => !!TRAIT_BY_ID[id]));
-  assert.deepEqual(loaded.adventure.progress, { qinglan: 0, heishui: 0, jianzhong: 0, yunmeng: 0, guixu: 0, tianmen: 0 });
+  assert.deepEqual(loaded.adventure.gifted, { qinglan: false, heishui: false, jianzhong: false, yunmeng: false, guixu: false, tianmen: false });
   assert.deepEqual(loaded.sect.progress, { waimen: 0, neimen: 0, zhenzhuan: 0, shouxi: 0, zhanglao: 0 });
 
   // 补选词条后，属性点仍可分配。
@@ -401,19 +410,19 @@ test("新存档字段可完整往返，非法数据会被清洗", () => {
   const s = referenceFighter(7, "huigen");
   s.attrs.free = 2;
   s.attrEarned = Game.attrPointsByRealm(7) + 2;
-  s.adventure.progress.qinglan = 3;
-  s.adventure.progress.heishui = 1;
-  s.adventure.clears = 1; s.adventure.wins = 4; s.adventure.attempts = 5;
+  s.adventure.gifted.qinglan = true;
+  s.adventure.gifted.heishui = false;
+  s.adventure.wins = 4; s.adventure.attempts = 5;
   s.sect.progress.waimen = 3;
   s.sect.clears = 1; s.sect.wins = 3; s.sect.attempts = 3;
-  s.journal = [{ type: "adventure", kicker: "山外除祟", title: "了结 · 青岚狐影", text: "狐影散尽", at: T0 }];
+  s.journal = [{ type: "adventure", kicker: "山外初猎", title: "初猎 · 青岚山", text: "赠礼", at: T0 }];
   const loaded = Game.load(JSON.stringify(s), T0 + 1000);
   assert.deepEqual(loaded.attrs, s.attrs);
   assert.equal(loaded.attrEarned, s.attrEarned);
   assert.deepEqual(loaded.traits, s.traits);
   assert.deepEqual(loaded.adventure, s.adventure);
   assert.deepEqual(loaded.sect, s.sect);
-  assert.equal(loaded.journal[0].title, "了结 · 青岚狐影");
+  assert.equal(loaded.journal[0].title, "初猎 · 青岚山");
 
   const dirty = Game.load(JSON.stringify({
     realm: 6,
@@ -434,12 +443,14 @@ test("新存档字段可完整往返，非法数据会被清洗", () => {
   assert.equal(dirty.traits.offered.length, 3);
   assert.equal(new Set(dirty.traits.offered).size, 3);
   assert.ok(dirty.traits.offered.every((id) => !!TRAIT_BY_ID[id]));
-  assert.equal(dirty.adventure.progress.qinglan, 3);
-  assert.equal(dirty.adventure.progress.heishui, 0);
-  assert.equal(dirty.adventure.progress.jianzhong, 0);
+  assert.equal(dirty.adventure.gifted.qinglan, true, "旧档进度已满的图视为已领初猎馈赠");
+  assert.equal(dirty.adventure.gifted.heishui, false);
+  assert.equal(dirty.adventure.gifted.jianzhong, false);
+  assert.equal(dirty.adventure.gifted.tianmen, false);
   assert.equal(dirty.adventure.attempts, 0);
   assert.equal(dirty.adventure.wins, 3);
-  assert.equal(dirty.adventure.clears, 6);
+  assert.equal(dirty.adventure.progress, undefined);
+  assert.equal(dirty.adventure.clears, undefined);
   assert.equal(dirty.sect.progress.waimen, 3);
   assert.equal(dirty.sect.progress.neimen, 0);
   assert.equal(dirty.sect.progress.zhanglao, 2);
@@ -449,26 +460,35 @@ test("新存档字段可完整往返，非法数据会被清洗", () => {
   assert.equal(Game.getPlayerTitle(dirty), "外门魁首");
 });
 
-test("内容完整：六卷各三战、五座擂台各三场、敌人与奖励数据齐全", () => {
-  assert.equal(ADVENTURES.length, 6);
+test("内容完整：六张地图各四种妖兽、五座擂台各三场、敌人与奖励数据齐全", () => {
+  assert.equal(MAPS.length, 6);
   assert.equal(SECT_TIERS.length, 5);
-  assert.equal(new Set(ADVENTURES.map((c) => c.id)).size, 6);
+  assert.equal(new Set(MAPS.map((m) => m.id)).size, 6);
+  assert.equal(new Set(MAPS.map((m) => m.name)).size, 6);
   let prevUnlock = -1;
-  ADVENTURES.forEach((chapter, index) => {
-    assert.equal(chapter.encounters.length, 3);
-    assert.ok(chapter.unlockStage > prevUnlock);
-    prevUnlock = chapter.unlockStage;
-    assert.equal(chapter.requires, index === 0 ? null : ADVENTURES[index - 1].id);
-    assert.ok(chapter.title && chapter.intro && chapter.outro && chapter.clearTitle && chapter.subtitle && chapter.volume);
-    assert.equal(chapter.reward.attrPoints, 1);
-    assert.ok(chapter.reward.qi > 0 && chapter.reward.herbs > 0);
-    chapter.encounters.forEach((enc) => {
+  MAPS.forEach((map, index) => {
+    assert.equal(map.monsters.length, 4, map.id + " 应有四种可随机遇见的妖兽");
+    assert.ok(map.unlockStage > prevUnlock);
+    prevUnlock = map.unlockStage;
+    assert.equal(map.unlockStage, [1, 4, 7, 10, 13, 16][index], "地图按修为推进，但没有前后置依赖");
+    assert.equal(map.level, map.unlockStage, "地图等级随地图提升");
+    assert.deepEqual(map.monsterLevelRange, [map.level, map.level + 2]);
+    assert.equal(map.requires, undefined);
+    assert.equal(map.encounters, undefined, "不再是三战副本结构");
+    assert.ok(map.name && map.intro && map.giftText && map.subtitle);
+    assert.equal(map.reward.attrPoints, 1);
+    assert.ok(map.reward.qi > 0 && map.reward.herbs > 0 && map.reward.stones > 0);
+    assert.deepEqual(map.monsterLevelRange, [Math.min(...map.monsters.map((m) => m.level)), Math.max(...map.monsters.map((m) => m.level))]);
+    map.monsters.forEach((enc) => {
+      assert.ok(Number.isInteger(enc.level) && enc.level >= map.monsterLevelRange[0] && enc.level <= map.monsterLevelRange[1], map.id + "/" + enc.name + " 等级不在地图范围");
       assert.ok(enc.name && enc.title && enc.story && enc.victory);
       assert.ok(enc.hp > 0 && enc.attack > 0 && enc.defense >= 0);
       assert.ok(enc.dodge >= 0 && enc.dodge <= 0.2);
     });
   });
-  assert.equal(ADVENTURES[5].unlockStage, 16);
+  assert.equal(MAPS[5].unlockStage, 16);
+  assert.equal(MAPS[5].level, 16);
+  assert.equal(new Set(MAPS.flatMap((map) => map.monsters.map((enemy) => enemy.name))).size, 24, "二十四只妖兽名称应全局唯一");
   let prevSectUnlock = -1;
   SECT_TIERS.forEach((tier, index) => {
     assert.equal(tier.opponents.length, 3);
@@ -502,12 +522,11 @@ test("战斗节奏护栏：同境界均衡加点、无词条通关率不低于 7
     if (traitId === null && rate < worst) { worst = rate; worstName = label + "：" + enemy.name; }
     assert.ok(rate >= floor, `${traitId || "无词条"} / ${label} / ${enemy.name} 通关率 ${(rate * 100).toFixed(0)}% 应 ≥ ${(floor * 100).toFixed(0)}%`);
   };
-  for (const chapter of ADVENTURES) {
-    const boss = chapter.encounters[chapter.encounters.length - 1];
-    const normal = chapter.encounters[0];
-    check(chapter.unlockStage, normal, chapter.id, null, 0.85);
-    check(chapter.unlockStage, boss, chapter.id, null, 0.75);
-    check(chapter.unlockStage, boss, chapter.id, "swordbone", 0.85);
+  for (const map of MAPS) {
+    for (const enemy of map.monsters) {
+      check(map.unlockStage, enemy, map.id, null, 0.75);
+      check(map.unlockStage, enemy, map.id, "swordbone", 0.85);
+    }
   }
   for (const tier of SECT_TIERS) {
     const boss = tier.opponents[tier.opponents.length - 1];

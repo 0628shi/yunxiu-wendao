@@ -9,7 +9,7 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
 
-  var VERSION = 4;
+  var VERSION = 5;
   var PLOT_COUNT = 3;
   var GARDEN_MAX_LEVEL = 12;
   var OFFLINE_MIN_SECONDS = 90;
@@ -243,200 +243,409 @@
   var ATTR_KEYS = ["physique", "spirit", "sense", "agility"];
 
   // 山外除祟：六卷剧情，每卷三战。数值按「同境界、均衡加点、无词条」的修士校准。
-  var ADVENTURES = [
-    {
-      id: "qinglan", volume: "卷一", title: "青岚狐影", subtitle: "青岚山外 · 历练地",
-      unlockStage: 1, requires: null, reward: { qi: 120, herbs: 3, attrPoints: 1, stones: 40 },
-      intro: "青岚村近来夜夜失谷。你循着松针上的赤色狐毛入山，却发现这场「狐祟」背后，藏着一场说不出口的饥荒。",
-      clearTitle: "狐影散尽",
-      outro: "白面狐妖伏在松根下，化作一位白发老妪。她偷灵谷，只为喂养山火中失去双亲的三只小狐。你收起剑，将新收的青元草分了一半给她。次日清晨，庐前多了一篮沾露的野果，狐影再未惊扰村庄。",
-      encounters: [
-        {
-          name: "赤尾小狐", title: "偷食灵谷的小妖", hp: 64, attack: 19, defense: 2, dodge: 0.02,
-          story: "暮色里，青岚村口传来一阵窸窣。一只赤尾小狐叼着半袋灵谷，回头望了你一眼，尾巴上的毛炸成一团火。",
-          victory: "赤尾小狐丢下谷袋，一溜烟钻进了松林。谷袋上还沾着几缕白毛，指向山腰。"
-        },
-        {
-          name: "守谷山魈", title: "被狐妖差遣的山魈", hp: 92, attack: 25, defense: 4, dodge: 0.03,
-          story: "山腰乱石后，一只青面山魈拦住去路。它爪尖还挂着半截赤色狐毛，闷声道：「谷子留下，人走。」",
-          victory: "山魈见拦不住你，挠了挠头，朝山腰的破庙努了努嘴：「白婆婆……她不是坏妖。」"
-        },
-        {
-          name: "白面狐妖", title: "青丘遗裔 · 白婆婆", hp: 116, attack: 28, defense: 5, dodge: 0.04,
-          story: "破庙里点着一盏豆灯。白发老妪护在三只小狐身前，周身浮起一层淡青妖气：「灵谷是我拿的。要罚，便罚我。」",
-          victory: "最后一缕妖气散去。老妪将小狐护在身后，却再无力抬手。"
-        }
-      ]
-    },
-    {
-      id: "heishui", volume: "卷二", title: "黑水瘟祟", subtitle: "黑水镇 · 历练地",
-      unlockStage: 4, requires: "qinglan", reward: { qi: 900, herbs: 5, attrPoints: 1, stones: 120 },
-      intro: "黑水镇的井一夜之间变得漆黑，镇民上吐下泻。你顺着一缕若有若无的腥风，走进了镇外的芦苇荡。",
-      clearTitle: "黑水复清",
-      outro: "玄水蟒倒下后，泉眼深处浮出一枚被妖气浸黑的镇水石。你以灵气洗去污浊，井水渐渐回清。镇民捧来新蒸的米糕，你只收了一束晒干的青元草。",
-      encounters: [
-        {
-          name: "毒沼蟾", title: "井边跃出的碧绿蟾蜍", hp: 185, attack: 43, defense: 8, dodge: 0.02,
-          story: "芦苇深处水声一响，一只磨盘大的碧蟾跃上井台，喉囊鼓动，喷出一团腥绿毒雾。",
-          victory: "毒雾被你的掌风逼散，毒沼蟾翻着肚皮滑回泥里，井沿留下一道湿滑的黏液。"
-        },
-        {
-          name: "黑水蜈蚣", title: "潜伏井脉的百足妖", hp: 230, attack: 48, defense: 10, dodge: 0.03,
-          story: "你掀开枯井石板，一条通体漆黑、百足如钩的蜈蚣从井壁游出，复眼里映着冷光。",
-          victory: "蜈蚣蜷缩着沉入井底暗渠，井水泛起一圈圈黑沫，腥气却淡了几分。"
-        },
-        {
-          name: "玄水蟒", title: "盘踞泉眼的黑水之主", hp: 220, attack: 48, defense: 12, dodge: 0.04,
-          story: "泉眼深处，一条玄色巨蟒缓缓抬起三角头颅。它七寸处嵌着一枚镇水石，妖气正沿着石纹源源不断地渗出。",
-          victory: "玄水蟒重重砸进浅滩，激起的水花洗去了井口的黑泥。镇水石从它身上滚落，发出沉闷的一声响。"
-        }
-      ]
-    },
-    {
-      id: "jianzhong", volume: "卷三", title: "落霞剑冢", subtitle: "古战场 · 历练地",
-      unlockStage: 7, requires: "heishui", reward: { qi: 7000, herbs: 8, attrPoints: 1, stones: 360 },
-      intro: "落霞古渡外有一片无碑的荒丘，传闻每逢雨夜便有金铁交鸣。你踏入剑冢时，百柄断剑同时轻颤，仿佛在等一个持剑的人。",
-      clearTitle: "万剑归土",
-      outro: "断剑残念在最后一击中崩成漫天星火。你听见一声很轻的叹息，像是一位剑客终于放下了握了千年的剑。荒丘上起了风，百柄断剑齐齐倒伏，剑冢自此安宁。剑柄上缠着一缕金线，被你收入袖中。",
-      encounters: [
-        {
-          name: "铁甲残魂", title: "不肯卸甲的旧卒", hp: 330, attack: 68, defense: 17, dodge: 0.02,
-          story: "荒丘裂开一道缝隙，一具披着锈甲的残魂拄刀起身。它的下颌早已化作尘土，却仍固执地念着：「列阵……迎敌……」",
-          victory: "锈甲哗然散落，残魂朝你行了一个军礼，化作一捧带着铁锈味的黄土。"
-        },
-        {
-          name: "无面剑客", title: "忘了姓名的剑修", hp: 355, attack: 70, defense: 18, dodge: 0.03,
-          story: "一把没有主人的剑从土中自行出鞘。剑身映出你的脸，却照不见持剑人的面容。它横剑当胸，剑意凛冽如霜。",
-          victory: "长剑断成两截，剑意却未立刻散去。它在风中停留片刻，像在认真打量你最后一眼。"
-        },
-        {
-          name: "断剑残念", title: "剑冢之主", hp: 360, attack: 64, defense: 20, dodge: 0.03,
-          story: "百柄断剑同时鸣响。一道模糊的青衫身影立于冢心，手中握着半截没有剑尖的铁剑：「后来者，可识得此剑？」",
-          victory: "半截铁剑从中间缓缓裂开，青衫身影随风淡去，只留一缕金线落在你的掌心。"
-        }
-      ]
-    },
-    {
-      id: "yunmeng", volume: "卷四", title: "云梦蜃楼", subtitle: "云梦泽 · 历练地",
-      unlockStage: 10, requires: "jianzhong", reward: { qi: 90000, herbs: 12, attrPoints: 1, stones: 1000 },
-      intro: "云梦泽上凭空浮起一座朱楼。往来的舟子说，那楼里有故人，有未竟的愿，也有再回不去的故乡。你知道，那是蜃妖吐出的梦。",
-      clearTitle: "一梦醒来",
-      outro: "梦貘化作一团柔软的白雾，临散前问你：「梦里的故人，可曾回头看你？」你没有回答。朱楼像被晨风吹散的纸灰，露出泽心真实的月亮。一尾银鲤跃出水面，吐给你一枚带着水光的灵珠。",
-      encounters: [
-        {
-          name: "雾中水鬼", title: "引路的小舟灯影", hp: 470, attack: 94, defense: 23, dodge: 0.02,
-          story: "一叶小舟从雾里摇来，船头挂着一盏青灯。撑篙人的斗笠压得很低，声音却像从水底传来：「客人，楼就在前头，上船么？」",
-          victory: "青灯晃了晃，撑篙人连同小舟一起散入水雾。前方的朱楼反而更清晰了几分。"
-        },
-        {
-          name: "纸伞画妖", title: "朱楼门前撑伞的仕女", hp: 460, attack: 96, defense: 25, dodge: 0.03,
-          story: "朱楼阶前，一位撑伞仕女盈盈下拜。伞面上画着并蒂莲花，雨珠顺着花瓣滚落，却没有一滴真的沾湿她的裙角。",
-          victory: "纸伞破开一道口子，仕女的身影如墨入水般晕开。伞骨落地，成了一地的干枯芦秆。"
-        },
-        {
-          name: "梦貘", title: "蜃楼主人的真身", hp: 520, attack: 88, defense: 28, dodge: 0.04,
-          story: "朱楼最高处，一只似象非象、似狐非狐的异兽卧在月光里。它每呼吸一次，楼中便多出一段故人的笑声。",
-          victory: "梦貘的白雾散尽。朱楼从檐角开始化作流萤，一段段飘向泽心真实的月亮。"
-        }
-      ]
-    },
-    {
-      id: "guixu", volume: "卷五", title: "归墟潮妖", subtitle: "归墟海眼 · 历练地",
-      unlockStage: 13, requires: "yunmeng", reward: { qi: 1200000, herbs: 18, attrPoints: 1, stones: 3000 },
-      intro: "归墟海眼夜夜潮鸣，沿海渔村连月不敢出船。你立在海崖上，看见黑潮里有一双幽蓝的眼睛，正望着岸上的灯火。",
-      clearTitle: "潮退灯明",
-      outro: "覆海蛟沉入海眼，黑潮随之退去。它临沉前望了一眼岸上的灯火，那目光竟与被困海中的夜归人无异。你以最后一道灵气为它封住海眼裂隙，渔村沉寂数月的灯火重新亮起。潮声仍在，只是不再令人惊惧。",
-      encounters: [
-        {
-          name: "巡海夜叉", title: "黑潮领路的先锋", hp: 580, attack: 118, defense: 29, dodge: 0.02,
-          story: "黑潮拍上礁石，一名蓝面獠牙的夜叉提着三股叉跃到岸上。它身后，潮水里浮起无数磷火般的眼睛。",
-          victory: "三股叉断在海沙里，夜叉发出一声不甘的低吼，被退去的黑潮卷回深海。"
-        },
-        {
-          name: "黑潮巨鳌", title: "背负沉船的巨兽", hp: 575, attack: 122, defense: 32, dodge: 0.02,
-          story: "海面隆起一座黑色小山，一头巨鳌缓缓探出背甲。龟甲缝里卡着半截腐朽的桅杆，随着它的呼吸一起一伏。",
-          victory: "巨鳌发出一声悠长的低鸣，转身游向远海。它背上那半截桅杆，竟像是对你轻轻颔首。"
-        },
-        {
-          name: "覆海蛟", title: "海眼之主", hp: 640, attack: 111, defense: 36, dodge: 0.04,
-          story: "海眼中央浪涛倒卷，一条覆着青黑鳞片的巨蛟腾空而起。它望着岸上零星亮起的渔火，眼中怒意里竟藏着一丝悲凉。",
-          victory: "覆海蛟坠回海眼，黑潮像退潮般迅速平息。那道裂隙却在海底缓缓张开，你抬手补上了最后一道灵光。"
-        }
-      ]
-    },
-    {
-      id: "tianmen", volume: "卷六", title: "天门问心", subtitle: "心魔幻境 · 历练地",
-      unlockStage: 16, requires: "guixu", reward: { qi: 12000000, herbs: 25, attrPoints: 1, stones: 9000 },
-      intro: "元婴圆满之日，你在庐中闭目，却见一道天门横在识海。门内走出三个与你一模一样的人，分别捧着贪念、惧念与不甘。此战无剑，唯有问心。",
-      clearTitle: "心门自开",
-      outro: "心魔消散时，天门无人自开。门后没有仙乐，也没有长生秘法，只有一条再寻常不过的山路，路边开着今年的第一朵野花。你忽然明白：所谓化神，不过是终于肯与自己同行。回到庐中，炉上的茶还温着。",
-      encounters: [
-        {
-          name: "贪念化身", title: "想要更多的那一个你", hp: 690, attack: 142, defense: 35, dodge: 0.02,
-          story: "第一个「你」从门里走出，怀里抱着数不清的灵石与丹药，笑着问：「只守着一座小庐，你甘心么？」",
-          victory: "灵石丹药如沙般从「你」的指缝漏尽。他低头看了看空空的双手，苦笑着退入门后的雾里。"
-        },
-        {
-          name: "惧念化身", title: "害怕失去的那一个你", hp: 700, attack: 148, defense: 40, dodge: 0.03,
-          story: "第二个「你」不停回头张望，手里紧攥着一截烧焦的松枝：「若有一日修为尽失、故人不在，你该如何？」",
-          victory: "「你」手中的松枝落在地上，竟抽出一线极细的新绿。惧念退后一步，将松枝轻轻递还给你。"
-        },
-        {
-          name: "无名道人", title: "你的心魔", hp: 760, attack: 134, defense: 44, dodge: 0.04,
-          story: "最后走出的人没有捧任何东西，只是平静地看着你，像看着一面镜子：「你修的，究竟是谁的道？」",
-          victory: "「无名道人」抬手与你对了一掌，身形如烟散去。镜面碎裂，门后露出一条再寻常不过的山路。"
-        }
-      ]
-    }
-  ];
-  var ADVENTURE_BY_ID = {};
-  ADVENTURES.forEach(function (chapter, index) { chapter.index = index; ADVENTURE_BY_ID[chapter.id] = chapter; });
-
-  // 每一卷额外的一种野生遭遇；前两次「探寻」在普通遭遇里随机，第三次必遇守关者。
-  var ADVENTURE_WILDS = {
-    qinglan: [
-      {
-        name: "迷路月兔", title: "误食灵谷的月兔", hp: 72, attack: 21, defense: 2, dodge: 0.04,
-        story: "草丛里滚出一团雪白，一只圆滚滚的月兔嘴边还沾着灵谷壳，惊慌地想往树洞里钻。",
-        victory: "月兔丢下两颗啃了一半的灵果，一蹦一跳地消失在月色里。"
-      }
+  var MAPS = [
+  {
+    "id": "qinglan",
+    "order": 1,
+    "name": "青岚山",
+    "subtitle": "边陲小镇 · 初见妖踪",
+    "level": 1,
+    "monsterLevelRange": [
+      1,
+      3
     ],
-    heishui: [
+    "unlockStage": 1,
+    "intro": "青岚山就在边陲小镇外。山风里常有妖气，也常有刚踏入修行的少年。地图等级 Lv.1，妖兽从 Lv.1 到 Lv.3 不等；运气好猎一只赤尾小狐，运气差撞见守谷山魈，也只得先退一步。",
+    "giftText": "初猎归来，山民赠你一包青元草；山神庙残碑后还夹着半卷《青木回春诀》与一枚赤狐尾穗。你收起东西，记下这座山的路。",
+    "reward": {
+      "qi": 120,
+      "herbs": 3,
+      "attrPoints": 1,
+      "stones": 40
+    },
+    "monsters": [
       {
-        name: "泥沼水蛭", title: "井脉里的吸血妖虫", hp: 195, attack: 45, defense: 8, dodge: 0.02,
-        story: "芦苇根下钻出一条腕口粗的墨绿水蛭，吸盘一张一合，带着井底特有的腥甜味。",
-        victory: "水蛭缩成一团缩回泥里，井边的腐臭竟随之淡了几分。"
-      }
-    ],
-    jianzhong: [
+        "name": "赤尾小狐",
+        "title": "偷食灵谷的小妖",
+        "level": 1,
+        "hp": 64,
+        "attack": 19,
+        "defense": 2,
+        "dodge": 0.02,
+        "story": "暮色里，青岚村口传来一阵窸窣。一只赤尾小狐叼着半袋灵谷，回头望了你一眼，尾巴上的毛炸成一团火。",
+        "victory": "赤尾小狐丢下谷袋，一溜烟钻进了松林。谷袋上还沾着几缕白毛，指向山腰。"
+      },
       {
-        name: "游荡剑灵", title: "无主断剑的一点灵光", hp: 310, attack: 65, defense: 17, dodge: 0.03,
-        story: "一截断剑从土中自行飞出，绕着你转了半圈，像是在打量来者是否配得上它的剑意。",
-        victory: "断剑轻轻嗡鸣一声，调转剑柄朝你点了三下，才恋恋不舍地落回土里。"
-      }
-    ],
-    yunmeng: [
+        "name": "守谷山魈",
+        "title": "被狐妖差遣的山魈",
+        "level": 2,
+        "hp": 92,
+        "attack": 25,
+        "defense": 4,
+        "dodge": 0.03,
+        "story": "山腰乱石后，一只青面山魈拦住去路。它爪尖还挂着半截赤色狐毛，闷声道：「谷子留下，人走。」",
+        "victory": "山魈见拦不住你，挠了挠头，朝山腰的破庙努了努嘴：「白婆婆……她不是坏妖。」"
+      },
       {
-        name: "引路萤妖", title: "朱楼檐下的灯火", hp: 450, attack: 92, defense: 24, dodge: 0.03,
-        story: "一盏青灯摇曳着飘近，灯罩里困着上百只萤火。它们撞着灯壁，拼出一行残缺的字：『别上去』。",
-        victory: "灯罩碎裂，萤火像一场倒着下的雨四散飞走；朱楼的方向，那行字却留在了你心里。"
-      }
-    ],
-    guixu: [
+        "name": "白面狐妖",
+        "title": "青丘遗裔 · 白婆婆",
+        "level": 3,
+        "hp": 116,
+        "attack": 28,
+        "defense": 5,
+        "dodge": 0.04,
+        "story": "破庙里点着一盏豆灯。白发老妪护在三只小狐身前，周身浮起一层淡青妖气：「灵谷是我拿的。要罚，便罚我。」",
+        "victory": "最后一缕妖气散去。老妪将小狐护在身后，却再无力抬手。"
+      },
       {
-        name: "礁隙巨蟹", title: "潮退时横行的小霸", hp: 560, attack: 116, defense: 31, dodge: 0.02,
-        story: "退潮后的礁石缝里，一只青壳巨蟹横着身子堵住去路，两只大螯高高举起，壳上还挂着半张破渔网。",
-        victory: "巨蟹松开断掉的半截螯，横着退进礁石缝，顺手把那张破渔网也拖了回去。"
-      }
-    ],
-    tianmen: [
-      {
-        name: "镜中旧我", title: "尚未放下的旧事", hp: 670, attack: 138, defense: 37, dodge: 0.03,
-        story: "心门里浮出一面旧铜镜。镜中是你初入山门的模样，抱着一捆湿柴，在雨里笑得毫无来由。",
-        victory: "镜面碎成粼粼水光。那个年少的你朝现在的你挥了挥手，转身走进山路尽头的晨雾。"
+        "name": "迷路月兔",
+        "title": "误食灵谷的月兔",
+        "level": 1,
+        "hp": 72,
+        "attack": 21,
+        "defense": 2,
+        "dodge": 0.04,
+        "story": "草丛里滚出一团雪白，一只圆滚滚的月兔嘴边还沾着灵谷壳，惊慌地想往树洞里钻。",
+        "victory": "月兔丢下两颗啃了一半的灵果，一蹦一跳地消失在月色里。"
       }
     ]
-  };
+  },
+  {
+    "id": "heishui",
+    "order": 4,
+    "name": "黑水泽",
+    "subtitle": "魔兽山野 · 毒瘴泽地",
+    "level": 4,
+    "monsterLevelRange": [
+      4,
+      6
+    ],
+    "unlockStage": 4,
+    "intro": "黑水泽是魔兽山野外缘的毒瘴泽地，芦苇遮天、井脉通幽。地图等级 Lv.4，毒沼蟾与黑水蜈蚣出没，深处的玄水蟒更不是好相与的。",
+    "giftText": "你在黑水泽畔收起兵器，芦苇深处浮出一枚玄水鳞甲；污泥里还压着一卷以龟甲纹写成的《玄龟护体诀》。",
+    "reward": {
+      "qi": 900,
+      "herbs": 5,
+      "attrPoints": 1,
+      "stones": 120
+    },
+    "monsters": [
+      {
+        "name": "毒沼蟾",
+        "title": "井边跃出的碧绿蟾蜍",
+        "level": 4,
+        "hp": 185,
+        "attack": 43,
+        "defense": 8,
+        "dodge": 0.02,
+        "story": "芦苇深处水声一响，一只磨盘大的碧蟾跃上井台，喉囊鼓动，喷出一团腥绿毒雾。",
+        "victory": "毒雾被你的掌风逼散，毒沼蟾翻着肚皮滑回泥里，井沿留下一道湿滑的黏液。"
+      },
+      {
+        "name": "黑水蜈蚣",
+        "title": "潜伏井脉的百足妖",
+        "level": 5,
+        "hp": 230,
+        "attack": 48,
+        "defense": 10,
+        "dodge": 0.03,
+        "story": "你掀开枯井石板，一条通体漆黑、百足如钩的蜈蚣从井壁游出，复眼里映着冷光。",
+        "victory": "蜈蚣蜷缩着沉入井底暗渠，井水泛起一圈圈黑沫，腥气却淡了几分。"
+      },
+      {
+        "name": "玄水蟒",
+        "title": "盘踞泉眼的黑水之主",
+        "level": 6,
+        "hp": 220,
+        "attack": 48,
+        "defense": 12,
+        "dodge": 0.04,
+        "story": "泉眼深处，一条玄色巨蟒缓缓抬起三角头颅。它七寸处嵌着一枚镇水石，妖气正沿着石纹源源不断地渗出。",
+        "victory": "玄水蟒重重砸进浅滩，激起的水花洗去了井口的黑泥。镇水石从它身上滚落，发出沉闷的一声响。"
+      },
+      {
+        "name": "泥沼水蛭",
+        "title": "井脉里的吸血妖虫",
+        "level": 4,
+        "hp": 195,
+        "attack": 45,
+        "defense": 8,
+        "dodge": 0.02,
+        "story": "芦苇根下钻出一条腕口粗的墨绿水蛭，吸盘一张一合，带着井底特有的腥甜味。",
+        "victory": "水蛭缩成一团缩回泥里，井边的腐臭竟随之淡了几分。"
+      }
+    ]
+  },
+  {
+    "id": "jianzhong",
+    "order": 7,
+    "name": "落霞古战场",
+    "subtitle": "荒漠古道 · 残剑遗迹",
+    "level": 7,
+    "monsterLevelRange": [
+      7,
+      9
+    ],
+    "unlockStage": 7,
+    "intro": "落霞古战场曾是旧朝兵戈之地，如今只剩断刃、残甲与不肯散去的执念。地图等级 Lv.7，铁甲残魂、游荡剑灵在荒丘上徘徊。",
+    "giftText": "古战场残阳如血。你自断剑旁拾得「听澜」，又在冢心碑下领悟一式《惊雷指》。",
+    "reward": {
+      "qi": 7000,
+      "herbs": 8,
+      "attrPoints": 1,
+      "stones": 360
+    },
+    "monsters": [
+      {
+        "name": "铁甲残魂",
+        "title": "不肯卸甲的旧卒",
+        "level": 7,
+        "hp": 330,
+        "attack": 68,
+        "defense": 17,
+        "dodge": 0.02,
+        "story": "荒丘裂开一道缝隙，一具披着锈甲的残魂拄刀起身。它的下颌早已化作尘土，却仍固执地念着：「列阵……迎敌……」",
+        "victory": "锈甲哗然散落，残魂朝你行了一个军礼，化作一捧带着铁锈味的黄土。"
+      },
+      {
+        "name": "无面剑客",
+        "title": "忘了姓名的剑修",
+        "level": 8,
+        "hp": 355,
+        "attack": 70,
+        "defense": 18,
+        "dodge": 0.03,
+        "story": "一把没有主人的剑从土中自行出鞘。剑身映出你的脸，却照不见持剑人的面容。它横剑当胸，剑意凛冽如霜。",
+        "victory": "长剑断成两截，剑意却未立刻散去。它在风中停留片刻，像在认真打量你最后一眼。"
+      },
+      {
+        "name": "断剑残念",
+        "title": "剑冢之主",
+        "level": 9,
+        "hp": 360,
+        "attack": 64,
+        "defense": 20,
+        "dodge": 0.03,
+        "story": "百柄断剑同时鸣响。一道模糊的青衫身影立于冢心，手中握着半截没有剑尖的铁剑：「后来者，可识得此剑？」",
+        "victory": "半截铁剑从中间缓缓裂开，青衫身影随风淡去，只留一缕金线落在你的掌心。"
+      },
+      {
+        "name": "游荡剑灵",
+        "title": "无主断剑的一点灵光",
+        "level": 7,
+        "hp": 310,
+        "attack": 65,
+        "defense": 17,
+        "dodge": 0.03,
+        "story": "一截断剑从土中自行飞出，绕着你转了半圈，像是在打量来者是否配得上它的剑意。",
+        "victory": "断剑轻轻嗡鸣一声，调转剑柄朝你点了三下，才恋恋不舍地落回土里。"
+      }
+    ]
+  },
+  {
+    "id": "yunmeng",
+    "order": 10,
+    "name": "云梦泽",
+    "subtitle": "九州水泽 · 古族遗境",
+    "level": 10,
+    "monsterLevelRange": [
+      10,
+      12
+    ],
+    "unlockStage": 10,
+    "intro": "云梦泽烟波浩渺，传说泽心曾有古族楼阁沉入水下。地图等级 Lv.10，蜃气里常见纸伞画妖与引路萤妖，深处的梦貘更会引人生出旧梦。",
+    "giftText": "云梦泽的蜃气散开一线，一枚梦蝶玉佩与一卷《镜花水月》静静悬在水面，像是此地古族留给后来者的礼物。",
+    "reward": {
+      "qi": 90000,
+      "herbs": 12,
+      "attrPoints": 1,
+      "stones": 1000
+    },
+    "monsters": [
+      {
+        "name": "雾中水鬼",
+        "title": "引路的小舟灯影",
+        "level": 10,
+        "hp": 470,
+        "attack": 94,
+        "defense": 23,
+        "dodge": 0.02,
+        "story": "一叶小舟从雾里摇来，船头挂着一盏青灯。撑篙人的斗笠压得很低，声音却像从水底传来：「客人，楼就在前头，上船么？」",
+        "victory": "青灯晃了晃，撑篙人连同小舟一起散入水雾。前方的朱楼反而更清晰了几分。"
+      },
+      {
+        "name": "纸伞画妖",
+        "title": "朱楼门前撑伞的仕女",
+        "level": 11,
+        "hp": 460,
+        "attack": 96,
+        "defense": 25,
+        "dodge": 0.03,
+        "story": "朱楼阶前，一位撑伞仕女盈盈下拜。伞面上画着并蒂莲花，雨珠顺着花瓣滚落，却没有一滴真的沾湿她的裙角。",
+        "victory": "纸伞破开一道口子，仕女的身影如墨入水般晕开。伞骨落地，成了一地的干枯芦秆。"
+      },
+      {
+        "name": "梦貘",
+        "title": "蜃楼主人的真身",
+        "level": 12,
+        "hp": 520,
+        "attack": 88,
+        "defense": 28,
+        "dodge": 0.04,
+        "story": "朱楼最高处，一只似象非象、似狐非狐的异兽卧在月光里。它每呼吸一次，楼中便多出一段故人的笑声。",
+        "victory": "梦貘的白雾散尽。朱楼从檐角开始化作流萤，一段段飘向泽心真实的月亮。"
+      },
+      {
+        "name": "引路萤妖",
+        "title": "朱楼檐下的灯火",
+        "level": 10,
+        "hp": 450,
+        "attack": 92,
+        "defense": 24,
+        "dodge": 0.03,
+        "story": "一盏青灯摇曳着飘近，灯罩里困着上百只萤火。它们撞着灯壁，拼出一行残缺的字：『别上去』。",
+        "victory": "灯罩碎裂，萤火像一场倒着下的雨四散飞走；朱楼的方向，那行字却留在了你心里。"
+      }
+    ]
+  },
+  {
+    "id": "guixu",
+    "order": 13,
+    "name": "归墟海眼",
+    "subtitle": "无尽海域 · 海眼秘藏",
+    "level": 13,
+    "monsterLevelRange": [
+      13,
+      15
+    ],
+    "unlockStage": 13,
+    "intro": "归墟海眼是无尽海域最深的裂隙，黑潮夜夜拍岸。地图等级 Lv.13，巡海夜叉与礁隙巨蟹盘踞，黑潮巨鳌背甲上还卡着沉船残桅。",
+    "giftText": "潮退之后，海眼浮起归墟潮珠与一缕星河剑意。你收剑望海，涛声渐平。",
+    "reward": {
+      "qi": 1200000,
+      "herbs": 18,
+      "attrPoints": 1,
+      "stones": 3000
+    },
+    "monsters": [
+      {
+        "name": "巡海夜叉",
+        "title": "黑潮领路的先锋",
+        "level": 13,
+        "hp": 580,
+        "attack": 118,
+        "defense": 29,
+        "dodge": 0.02,
+        "story": "黑潮拍上礁石，一名蓝面獠牙的夜叉提着三股叉跃到岸上。它身后，潮水里浮起无数磷火般的眼睛。",
+        "victory": "三股叉断在海沙里，夜叉发出一声不甘的低吼，被退去的黑潮卷回深海。"
+      },
+      {
+        "name": "黑潮巨鳌",
+        "title": "背负沉船的巨兽",
+        "level": 14,
+        "hp": 575,
+        "attack": 122,
+        "defense": 32,
+        "dodge": 0.02,
+        "story": "海面隆起一座黑色小山，一头巨鳌缓缓探出背甲。龟甲缝里卡着半截腐朽的桅杆，随着它的呼吸一起一伏。",
+        "victory": "巨鳌发出一声悠长的低鸣，转身游向远海。它背上那半截桅杆，竟像是对你轻轻颔首。"
+      },
+      {
+        "name": "覆海蛟",
+        "title": "海眼之主",
+        "level": 15,
+        "hp": 640,
+        "attack": 111,
+        "defense": 36,
+        "dodge": 0.04,
+        "story": "海眼中央浪涛倒卷，一条覆着青黑鳞片的巨蛟腾空而起。它望着岸上零星亮起的渔火，眼中怒意里竟藏着一丝悲凉。",
+        "victory": "覆海蛟坠回海眼，黑潮像退潮般迅速平息。那道裂隙却在海底缓缓张开，你抬手补上了最后一道灵光。"
+      },
+      {
+        "name": "礁隙巨蟹",
+        "title": "潮退时横行的小霸",
+        "level": 13,
+        "hp": 560,
+        "attack": 116,
+        "defense": 31,
+        "dodge": 0.02,
+        "story": "退潮后的礁石缝里，一只青壳巨蟹横着身子堵住去路，两只大螯高高举起，壳上还挂着半张破渔网。",
+        "victory": "巨蟹松开断掉的半截螯，横着退进礁石缝，顺手把那张破渔网也拖了回去。"
+      }
+    ]
+  },
+  {
+    "id": "tianmen",
+    "order": 16,
+    "name": "天门外域",
+    "subtitle": "上界边荒 · 大千外域",
+    "level": 16,
+    "monsterLevelRange": [
+      16,
+      18
+    ],
+    "unlockStage": 16,
+    "intro": "天门外域是上界边荒，罡风如刀，传闻走过此地的修士，都要先问过自己的心。地图等级 Lv.16，贪念、惧念与镜中旧我，会在同一片荒原上等你。",
+    "giftText": "天门外域风声寂寂。你自心魔荒原走出，掌中多了一盏问心灯与一卷《太清问心咒》。",
+    "reward": {
+      "qi": 12000000,
+      "herbs": 25,
+      "attrPoints": 1,
+      "stones": 9000
+    },
+    "monsters": [
+      {
+        "name": "贪念化身",
+        "title": "想要更多的那一个你",
+        "level": 16,
+        "hp": 690,
+        "attack": 142,
+        "defense": 35,
+        "dodge": 0.02,
+        "story": "第一个「你」从门里走出，怀里抱着数不清的灵石与丹药，笑着问：「只守着一座小庐，你甘心么？」",
+        "victory": "灵石丹药如沙般从「你」的指缝漏尽。他低头看了看空空的双手，苦笑着退入门后的雾里。"
+      },
+      {
+        "name": "惧念化身",
+        "title": "害怕失去的那一个你",
+        "level": 17,
+        "hp": 700,
+        "attack": 148,
+        "defense": 40,
+        "dodge": 0.03,
+        "story": "第二个「你」不停回头张望，手里紧攥着一截烧焦的松枝：「若有一日修为尽失、故人不在，你该如何？」",
+        "victory": "「你」手中的松枝落在地上，竟抽出一线极细的新绿。惧念退后一步，将松枝轻轻递还给你。"
+      },
+      {
+        "name": "无名道人",
+        "title": "你的心魔",
+        "level": 18,
+        "hp": 760,
+        "attack": 134,
+        "defense": 44,
+        "dodge": 0.04,
+        "story": "最后走出的人没有捧任何东西，只是平静地看着你，像看着一面镜子：「你修的，究竟是谁的道？」",
+        "victory": "「无名道人」抬手与你对了一掌，身形如烟散去。镜面碎裂，门后露出一条再寻常不过的山路。"
+      },
+      {
+        "name": "镜中旧我",
+        "title": "尚未放下的旧事",
+        "level": 16,
+        "hp": 670,
+        "attack": 138,
+        "defense": 37,
+        "dodge": 0.03,
+        "story": "心门里浮出一面旧铜镜。镜中是你初入山门的模样，抱着一捆湿柴，在雨里笑得毫无来由。",
+        "victory": "镜面碎成粼粼水光。那个年少的你朝现在的你挥了挥手，转身走进山路尽头的晨雾。"
+      }
+    ]
+  }
+];
+  var MAP_BY_ID = {};
+  MAPS.forEach(function (map, index) { map.index = index; MAP_BY_ID[map.id] = map; });
+  // 兼容旧调用处仍使用 ADVENTURES 的地方；数据本身已是可按等级选择的地图。
+  var ADVENTURES = MAPS;
+  var ADVENTURE_BY_ID = MAP_BY_ID;
 
   /* ---------- 术法神通 ---------- */
   var ART_SLOTS = 2;
@@ -450,42 +659,42 @@
     },
     {
       id: "spring_heal", name: "青木回春诀", glyph: "木", kind: "术法",
-      source: { type: "adventure", chapter: "qinglan" }, sourceLabel: "了结「青岚狐影」所得",
+      source: { type: "map", map: "qinglan" }, sourceLabel: "初猎「青岚山」所得",
       desc: "每 4 回合，回复气血上限的 15%。",
       flavor: "白婆婆临别时塞来一枚木牌：草木无情，却最知疼人。",
       effect: { kind: "heal", every: 4, pct: 0.15 }
     },
     {
       id: "tortoise_guard", name: "玄龟护体诀", glyph: "龟", kind: "术法",
-      source: { type: "adventure", chapter: "heishui" }, sourceLabel: "了结「黑水瘟祟」所得",
+      source: { type: "map", map: "heishui" }, sourceLabel: "初猎「黑水泽」所得",
       desc: "每 4 回合，凝甲护身：下一次受到的攻击伤害 −35%。",
       flavor: "玄水蟒的内丹上刻着一圈龟甲纹，触之温润如活物。",
       effect: { kind: "guard", every: 4, reduction: 0.35 }
     },
     {
       id: "thunder_finger", name: "惊雷指", glyph: "雷", kind: "术法",
-      source: { type: "adventure", chapter: "jianzhong" }, sourceLabel: "了结「落霞剑冢」所得",
+      source: { type: "map", map: "jianzhong" }, sourceLabel: "初猎「落霞古战场」所得",
       desc: "每 4 回合，引雷追加一击，造成攻击力 90% 的真实伤害。",
       flavor: "断剑上残留的剑意化为一式指诀，起手时隐有雷声滚过云端。",
       effect: { kind: "pierce", every: 4, mult: 0.9 }
     },
     {
       id: "mirror_flower", name: "镜花水月", glyph: "镜", kind: "神通",
-      source: { type: "adventure", chapter: "yunmeng" }, sourceLabel: "了结「云梦蜃楼」所得",
+      source: { type: "map", map: "yunmeng" }, sourceLabel: "初猎「云梦泽」所得",
       desc: "每 5 回合，幻相惑敌：对手接下来 2 次攻击伤害 −25%。",
       flavor: "蜃气凝成一面小镜，照见的永远不是你此刻的模样。",
       effect: { kind: "weaken", every: 5, turns: 2, reduction: 0.25 }
     },
     {
       id: "star_sword", name: "星河剑域", glyph: "星", kind: "神通",
-      source: { type: "adventure", chapter: "guixu" }, sourceLabel: "了结「归墟潮妖」所得",
+      source: { type: "map", map: "guixu" }, sourceLabel: "初猎「归墟海眼」所得",
       desc: "每 4 回合，展开剑域，本次攻击伤害 ×2。",
       flavor: "海眼深处有一线星光，落在剑上便成了整条银河。",
       effect: { kind: "strike", every: 4, mult: 2.0 }
     },
     {
       id: "taqing_heart", name: "太清问心咒", glyph: "心", kind: "神通",
-      source: { type: "adventure", chapter: "tianmen" }, sourceLabel: "了结「天门问心」所得",
+      source: { type: "map", map: "tianmen" }, sourceLabel: "初猎「天门外域」所得",
       desc: "每 4 回合，宁神回气，回复气血上限的 20%。",
       flavor: "此咒不伤人，只教人在最乱的时候，听见自己那一声呼吸。",
       effect: { kind: "heal", every: 4, pct: 0.20 }
@@ -493,10 +702,11 @@
   ];
   var ART_BY_ID = {};
   ARTS.forEach(function (art) { ART_BY_ID[art.id] = art; });
-  var ART_BY_CHAPTER = {
+  var ART_BY_MAP = {
     qinglan: "spring_heal", heishui: "tortoise_guard", jianzhong: "thunder_finger",
     yunmeng: "mirror_flower", guixu: "star_sword", tianmen: "taqing_heart"
   };
+  var ART_BY_CHAPTER = ART_BY_MAP;
 
   /* ---------- 宝物 ---------- */
   var TREASURE_SLOT_KEYS = ["weapon", "armor", "accessory"];
@@ -596,10 +806,11 @@
   ];
   var TREASURE_BY_ID = {};
   TREASURES.forEach(function (treasure) { TREASURE_BY_ID[treasure.id] = treasure; });
-  var TREASURE_BY_CHAPTER = {
+  var TREASURE_BY_MAP = {
     qinglan: "redfox_tassel", heishui: "blackwater_scale", jianzhong: "broken_sword",
     yunmeng: "dream_butterfly", guixu: "tide_pearl", tianmen: "heart_lamp"
   };
+  var TREASURE_BY_CHAPTER = TREASURE_BY_MAP;
   var TREASURE_BY_SECT = {
     waimen: "outer_jade_token", neimen: "inner_iron_token", zhenzhuan: "cloud_robe",
     shouxi: "star_sword_case", zhanglao: "elder_gourd"
@@ -933,8 +1144,8 @@
       attrEarned: INITIAL_ATTR_POINTS,
       traits: { chosen: false, id: null, offered: rollTraitOffers(now) },
       adventure: {
-        progress: { qinglan: 0, heishui: 0, jianzhong: 0, yunmeng: 0, guixu: 0, tianmen: 0 },
-        attempts: 0, wins: 0, clears: 0, explorations: 0, flees: 0,
+        gifted: { qinglan: false, heishui: false, jianzhong: false, yunmeng: false, guixu: false, tianmen: false },
+        attempts: 0, wins: 0, explorations: 0, flees: 0,
         trainings: 0, seeks: 0, fortunes: 0, trainReadyAt: 0, seekReadyAt: 0
       },
       sect: {
@@ -1060,12 +1271,18 @@
 
     var adventureRaw = raw.adventure && typeof raw.adventure === "object" ? raw.adventure : {};
     var adventureProgress = adventureRaw.progress && typeof adventureRaw.progress === "object" ? adventureRaw.progress : {};
-    ADVENTURES.forEach(function (chapter) {
-      state.adventure.progress[chapter.id] = int(adventureProgress[chapter.id], 0, 0, chapter.encounters.length);
+    var adventureGifted = adventureRaw.gifted && typeof adventureRaw.gifted === "object" ? adventureRaw.gifted : {};
+    MAPS.forEach(function (map) {
+      // v1.4 起是开放地图：旧档三胜「了结」的地图视为已领初猎馈赠；
+      // 旧档只打过一两胜的，地图保留，新版本第一次获胜时补领初猎馈赠。
+      // v1.3 每张图是三战结构：progress 达到 3 才是旧档已「了结」并领过首通。
+      // v1.4 的地图是四种妖兽随机池，不能拿 monsters.length (4) 判断旧进度。
+      var wasCompleted = int(adventureProgress[map.id], 0, 0, 3) >= 3;
+      state.adventure.gifted[map.id] = adventureGifted[map.id] === true ||
+        (adventureGifted[map.id] === undefined && wasCompleted);
     });
     state.adventure.attempts = int(adventureRaw.attempts, 0, 0, MAX_NUMBER);
     state.adventure.wins = int(adventureRaw.wins, 0, 0, MAX_NUMBER);
-    state.adventure.clears = int(adventureRaw.clears, 0, 0, ADVENTURES.length);
     state.adventure.explorations = int(adventureRaw.explorations, 0, 0, MAX_NUMBER);
     state.adventure.flees = int(adventureRaw.flees, 0, 0, MAX_NUMBER);
     state.adventure.trainings = int(adventureRaw.trainings, 0, 0, MAX_NUMBER);
@@ -1258,9 +1475,8 @@
   function artUnlocked(state, art) {
     if (!art || !art.source) return false;
     if (art.source.type === "realm") return state.realm >= art.source.stage;
-    if (art.source.type === "adventure") {
-      var chapter = ADVENTURE_BY_ID[art.source.chapter];
-      return !!chapter && state.adventure.progress[chapter.id] >= chapter.encounters.length;
+    if (art.source.type === "map") {
+      return !!state.adventure.gifted && state.adventure.gifted[art.source.map] === true;
     }
     return false;
   }
@@ -1948,12 +2164,12 @@
     };
   }
 
-  function applyFortune(state, chapterId, fortuneId, now) {
+  function applyFortune(state, mapId, fortuneId, now) {
     now = nowMs(now);
-    var chapter = ADVENTURE_BY_ID[chapterId];
+    var map = MAP_BY_ID[mapId];
     var fortune = FORTUNE_BY_ID[fortuneId];
-    if (!chapter || !fortune) return { ok: false, reason: "unknown" };
-    var locIndex = chapter.index || 0;
+    if (!map || !fortune) return { ok: false, reason: "unknown" };
+    var locIndex = map.index || 0;
     var reward = {};
     var newTreasures = [];
     var effects = getEffects(state);
@@ -1963,7 +2179,7 @@
       reward.cultivation = addCultivationAmount(state, want);
       reward.qi = addQiAmount(state, Math.round(effects.qiPerSec * 120));
     } else if (fortune.kind === "stones") {
-      reward.stones = addStones(state, Math.max(1, Math.round(SEEK_STONES[chapter.id] * 2.5)));
+      reward.stones = addStones(state, Math.max(1, Math.round(SEEK_STONES[map.id] * 2.5)));
     } else if (fortune.kind === "qi_herbs") {
       reward.qi = addQiAmount(state, Math.max(1, Math.round(effects.qiPerSec * 240)));
       reward.herbs = 1 + Math.floor(locIndex / 2);
@@ -1971,11 +2187,11 @@
     } else if (fortune.kind === "treasure") {
       var unowned = COMMON_TREASURE_IDS.filter(function (id) { return state.treasures.owned.indexOf(id) < 0; });
       if (unowned.length) {
-        var frng = makeRng(hashString("fortune-treasure:" + chapter.id + ":" + state.adventure.fortunes + ":" + now));
+        var frng = makeRng(hashString("fortune-treasure:" + map.id + ":" + state.adventure.fortunes + ":" + now));
         var granted = grantTreasure(state, unowned[Math.floor(frng() * unowned.length)]);
         if (granted.ok && granted.newly) newTreasures.push(granted.treasure);
       } else {
-        reward.stones = addStones(state, Math.max(1, Math.round(SEEK_STONES[chapter.id] * 1.8)));
+        reward.stones = addStones(state, Math.max(1, Math.round(SEEK_STONES[map.id] * 1.8)));
       }
     } else if (fortune.kind === "attr") {
       reward.attrPoints = grantAttrPoints(state, 1);
@@ -1990,7 +2206,7 @@
     };
   }
 
-  function rollFortune(state, chapterId, source, seed, now) {
+  function rollFortune(state, mapId, source, seed, now) {
     var chance = FORTUNE_CHANCE[source] || 0;
     var rng = makeRng(seed);
     if (rng() >= chance) return null;
@@ -2002,7 +2218,7 @@
       roll -= FORTUNES[i].weight;
       if (roll < 0) { chosen = FORTUNES[i]; break; }
     }
-    var applied = applyFortune(state, chapterId, chosen.id, now);
+    var applied = applyFortune(state, mapId, chosen.id, now);
     if (applied.ok) {
       applied.chance = chance;
       applied.source = source;
@@ -2010,52 +2226,52 @@
     return applied;
   }
 
-  function trainAtLocation(state, chapterId, now) {
+  function trainAtLocation(state, mapId, now) {
     now = nowMs(now);
     sync(state, now);
-    var status = getAdventureStatus(state, chapterId);
+    var status = getMapStatus(state, mapId);
     if (!status) return { ok: false, reason: "unknown" };
     if (status.lockedReason) {
-      return { ok: false, reason: status.lockedReason, unlockStage: status.chapter.unlockStage, requires: status.chapter.requires };
+      return { ok: false, reason: status.lockedReason, unlockStage: status.map.unlockStage };
     }
     if (now < state.adventure.trainReadyAt) {
       return { ok: false, reason: "cooldown", readyAt: state.adventure.trainReadyAt, remainingMs: state.adventure.trainReadyAt - now };
     }
-    var chapter = status.chapter;
+    var map = status.map;
     state.adventure.trainings += 1;
     state.adventure.trainReadyAt = now + TRAIN_COOLDOWN_SECONDS * 1000;
     var effects = getEffects(state);
-    var locationMult = 1 + (chapter.index || 0) * 0.12;
+    var locationMult = 1 + (map.index || 0) * 0.12;
     var cultivation = addCultivationAmount(state, Math.round(effects.cultivationPerSec * TRAIN_WORTH_SECONDS * locationMult));
     var qi = addQiAmount(state, Math.round(effects.qiPerSec * TRAIN_QI_SECONDS));
-    var fortune = rollFortune(state, chapter.id, "train",
-      hashString("fortune:train:" + chapter.id + ":" + state.adventure.trainings + ":" + now), now);
+    var fortune = rollFortune(state, map.id, "train",
+      hashString("fortune:train:" + map.id + ":" + state.adventure.trainings + ":" + now), now);
     var tasksReady = advanceTasks(state, "train", 1);
     return {
-      ok: true, mode: "train", chapter: chapter, chapterId: chapter.id, chapterName: chapter.title,
+      ok: true, mode: "train", map: map, mapId: map.id, mapName: map.name, mapSubtitle: map.subtitle,
       cultivation: cultivation, qi: qi, locationMult: locationMult, fortune: fortune,
       tasksReady: tasksReady, cooldownUntil: state.adventure.trainReadyAt,
       cooldownSeconds: TRAIN_COOLDOWN_SECONDS
     };
   }
 
-  function seekAtLocation(state, chapterId, now) {
+  function seekAtLocation(state, mapId, now) {
     now = nowMs(now);
     sync(state, now);
-    var status = getAdventureStatus(state, chapterId);
+    var status = getMapStatus(state, mapId);
     if (!status) return { ok: false, reason: "unknown" };
     if (status.lockedReason) {
-      return { ok: false, reason: status.lockedReason, unlockStage: status.chapter.unlockStage, requires: status.chapter.requires };
+      return { ok: false, reason: status.lockedReason, unlockStage: status.map.unlockStage };
     }
     if (now < state.adventure.seekReadyAt) {
       return { ok: false, reason: "cooldown", readyAt: state.adventure.seekReadyAt, remainingMs: state.adventure.seekReadyAt - now };
     }
-    var chapter = status.chapter;
+    var map = status.map;
     state.adventure.seeks += 1;
     state.adventure.seekReadyAt = now + SEEK_COOLDOWN_SECONDS * 1000;
     var effects = getEffects(state);
-    var rng = makeRng(hashString("seek:" + chapter.id + ":" + state.adventure.seeks + ":" + now));
-    var stones = addStones(state, Math.max(1, Math.round(SEEK_STONES[chapter.id] * (0.65 + rng() * 0.9))));
+    var rng = makeRng(hashString("seek:" + map.id + ":" + state.adventure.seeks + ":" + now));
+    var stones = addStones(state, Math.max(1, Math.round(SEEK_STONES[map.id] * (0.65 + rng() * 0.9))));
     var qi = 0;
     var herbs = 0;
     var newTreasures = [];
@@ -2066,20 +2282,20 @@
         var granted = grantTreasure(state, unowned[Math.floor(rng() * unowned.length)]);
         if (granted.ok && granted.newly) newTreasures.push(granted.treasure);
       } else {
-        herbs = 1 + Math.floor((chapter.index || 0) / 2);
+        herbs = 1 + Math.floor((map.index || 0) / 2);
         state.herbs = Math.min(MAX_NUMBER, state.herbs + herbs);
       }
     } else if (bonusRoll < 0.32) {
-      herbs = 1 + Math.floor((chapter.index || 0) / 2) + (rng() < 0.4 ? 1 : 0);
+      herbs = 1 + Math.floor((map.index || 0) / 2) + (rng() < 0.4 ? 1 : 0);
       state.herbs = Math.min(MAX_NUMBER, state.herbs + herbs);
     } else if (bonusRoll < 0.50) {
-      qi = addQiAmount(state, Math.max(1, Math.round(effects.qiPerSec * 60 * (1 + (chapter.index || 0) * 0.5))));
+      qi = addQiAmount(state, Math.max(1, Math.round(effects.qiPerSec * 60 * (1 + (map.index || 0) * 0.5))));
     }
-    var fortune = rollFortune(state, chapter.id, "seek",
-      hashString("fortune:seek:" + chapter.id + ":" + state.adventure.seeks + ":" + now), now);
+    var fortune = rollFortune(state, map.id, "seek",
+      hashString("fortune:seek:" + map.id + ":" + state.adventure.seeks + ":" + now), now);
     var tasksReady = advanceTasks(state, "seek", 1);
     return {
-      ok: true, mode: "seek", chapter: chapter, chapterId: chapter.id, chapterName: chapter.title,
+      ok: true, mode: "seek", map: map, mapId: map.id, mapName: map.name, mapSubtitle: map.subtitle,
       stones: stones, qi: qi, herbs: herbs, newTreasures: newTreasures, fortune: fortune,
       tasksReady: tasksReady, cooldownUntil: state.adventure.seekReadyAt, cooldownSeconds: SEEK_COOLDOWN_SECONDS
     };
@@ -2159,28 +2375,23 @@
     return { ok: true, attr: attr, value: state.attrs[attr], remaining: state.attrs.free };
   }
 
-  function getAdventureStatus(state, chapterId) {
-    var chapter = ADVENTURE_BY_ID[chapterId];
-    if (!chapter) return null;
-    var total = chapter.encounters.length;
-    var progress = clamp(int(state.adventure.progress[chapterId], 0, 0, total), 0, total);
-    var prev = chapter.requires ? ADVENTURE_BY_ID[chapter.requires] : null;
-    var prevComplete = !prev || state.adventure.progress[prev.id] >= prev.encounters.length;
-    var unlocked = state.realm >= chapter.unlockStage;
-    var lockedReason = !unlocked ? "realm" : (!prevComplete ? "previous" : null);
-    var completed = progress >= total;
+  // v1.4 历练地图：只需修为达到地图开启境界即可前往，没有前后卷、三战或守关者门槛。
+  function getMapStatus(state, mapId) {
+    var map = MAP_BY_ID[mapId];
+    if (!map) return null;
+    var unlocked = state.realm >= map.unlockStage;
+    var lockedReason = unlocked ? null : "realm";
+    var gifted = !!(state.adventure.gifted && state.adventure.gifted[map.id]);
     return {
-      chapter: chapter,
-      progress: progress,
-      total: total,
+      map: map,
       unlocked: unlocked,
-      prevComplete: prevComplete,
       lockedReason: lockedReason,
-      completed: completed,
-      canChallenge: !lockedReason && !completed,
-      canHunt: !lockedReason,
-      huntingGround: completed,
-      nextIsBoss: !completed && progress === total - 1
+      gifted: gifted,
+      canHunt: unlocked,
+      canTrain: unlocked,
+      canSeek: unlocked,
+      monsterCount: map.monsters.length,
+      monsterLevelRange: map.monsterLevelRange
     };
   }
 
@@ -2211,6 +2422,7 @@
     return {
       name: encounter.name,
       title: encounter.title,
+      level: encounter.level || 0,
       hp: encounter.hp,
       attack: encounter.attack,
       defense: encounter.defense,
@@ -2218,16 +2430,10 @@
     };
   }
 
-  function getWildPool(chapter) {
-    var pool = [];
-    for (var i = 0; i < chapter.encounters.length - 1; i++) pool.push(chapter.encounters[i]);
-    var extras = ADVENTURE_WILDS[chapter.id] || [];
-    for (var j = 0; j < extras.length; j++) pool.push(extras[j]);
-    return pool;
-  }
-
-  function getAdventureBoss(chapter) {
-    return chapter.encounters[chapter.encounters.length - 1];
+  // 地图随机遇怪池：本图全部妖兽（四种），每次探索等概率随机一种。
+  // 妖兽等级在 [地图等级, 地图等级 + 2] 内，由地图本身决定，不随玩家等级缩放。
+  function getWildPool(map) {
+    return map && Array.isArray(map.monsters) ? map.monsters : [];
   }
 
   function getSectEncounter(state, tierId) {
@@ -2409,135 +2615,95 @@
     return granted;
   }
 
-  // 「猎杀妖兽」探寻：前两胜随机遇本卷野生妖物，第三胜必遇守关者。
-  // 已了结的历练地仍可继续狩猎（只随机遇野生妖物），但不再推进剧情/重复发首通奖励。
-  function exploreAdventure(state, chapterId, now) {
+  // 随机遇怪：从所选地图的妖兽池中随机一种；地图等级决定妖兽等级范围，而非副本进度。
+  function exploreAdventure(state, mapId, now) {
     now = nowMs(now);
     sync(state, now);
-    var status = getAdventureStatus(state, chapterId);
+    var status = getMapStatus(state, mapId);
     if (!status) return { ok: false, reason: "unknown" };
     if (status.lockedReason) {
-      return { ok: false, reason: status.lockedReason, unlockStage: status.chapter.unlockStage, requires: status.chapter.requires };
+      return { ok: false, reason: status.lockedReason, unlockStage: status.map.unlockStage };
     }
-    var chapter = status.chapter;
+    var map = status.map;
     state.adventure.explorations += 1;
-    var isBoss = !status.completed && status.progress === status.total - 1;
-    var encounter;
-    if (isBoss) {
-      encounter = getAdventureBoss(chapter);
-    } else {
-      var pool = getWildPool(chapter);
-      var rollRng = makeRng(hashString("explore:" + chapter.id + ":" + state.adventure.explorations + ":" + now));
-      encounter = pool[Math.floor(rollRng() * pool.length)];
-    }
+    var pool = getWildPool(map);
+    var rollRng = makeRng(hashString("explore:" + map.id + ":" + state.adventure.explorations + ":" + now));
+    var encounter = pool[Math.floor(rollRng() * pool.length)];
     return {
-      ok: true,
-      mode: "adventure",
-      chapter: chapter,
-      chapterId: chapter.id,
-      chapterName: chapter.title,
-      progress: status.progress,
-      total: status.total,
-      boss: isBoss,
-      huntingGround: status.completed,
-      encounter: encounter,
-      enemy: enemyView(encounter),
-      player: getCombatStats(state),
-      arts: getEquippedArts(state),
+      ok: true, mode: "adventure", map: map, mapId: map.id, mapName: map.name, mapLevel: map.level,
+      monsterLevelRange: map.monsterLevelRange, gifted: status.gifted,
+      encounter: encounter, enemy: enemyView(encounter),
+      player: getCombatStats(state), arts: getEquippedArts(state),
       explorations: state.adventure.explorations
     };
   }
 
-  function fleeAdventure(state, chapterId, now) {
+  function fleeAdventure(state, mapId, now) {
     now = nowMs(now);
-    var chapter = ADVENTURE_BY_ID[chapterId];
-    if (!chapter) return { ok: false, reason: "unknown" };
+    var map = MAP_BY_ID[mapId];
+    if (!map) return { ok: false, reason: "unknown" };
     sync(state, now);
     state.adventure.flees += 1;
-    return { ok: true, chapterId: chapter.id, chapterName: chapter.title, flees: state.adventure.flees };
+    return { ok: true, map: map, mapId: map.id, mapName: map.name, flees: state.adventure.flees };
   }
 
-  function fightAdventureEncounter(state, chapterId, encounterName, now) {
+  function fightAdventureEncounter(state, mapId, encounterName, now) {
     now = nowMs(now);
     sync(state, now);
-    var status = getAdventureStatus(state, chapterId);
+    var status = getMapStatus(state, mapId);
     if (!status) return { ok: false, reason: "unknown" };
     if (status.lockedReason) {
-      return { ok: false, reason: status.lockedReason, unlockStage: status.chapter.unlockStage, requires: status.chapter.requires };
+      return { ok: false, reason: status.lockedReason, unlockStage: status.map.unlockStage };
     }
-    var chapter = status.chapter;
-    var index = status.progress;
-    var huntingGround = status.completed;
-    var isBoss = !huntingGround && index === status.total - 1;
-    var allowed = isBoss ? [getAdventureBoss(chapter)] : getWildPool(chapter);
+    var map = status.map;
+    var allowed = getWildPool(map);
     var encounter = null;
     for (var i = 0; i < allowed.length; i++) {
       if (allowed[i].name === encounterName) { encounter = allowed[i]; break; }
     }
     if (!encounter) return { ok: false, reason: "encounter" };
+    var firstHunt = !status.gifted;
     var player = getCombatStats(state);
     var arts = getEquippedArts(state);
-    var combat = resolveBattle(player, encounter, hashString("adventure:" + chapter.id + ":" + encounter.name), arts);
+    var combat = resolveBattle(player, encounter, hashString("adventure:" + map.id + ":" + encounter.name), arts);
     state.adventure.attempts += 1;
     var result = Object.assign({
-      ok: true,
-      mode: "adventure",
-      chapter: chapter,
-      chapterId: chapter.id,
-      chapterName: chapter.title,
-      index: index,
-      total: status.total,
-      target: encounter,
-      player: player,
-      enemy: enemyView(encounter),
-      arts: arts,
-      boss: isBoss,
-      huntingGround: huntingGround,
-      chapterComplete: false,
-      reward: null,
-      huntLoot: null,
-      fortune: null,
-      tasksReady: [],
-      newArts: [],
-      newTreasures: [],
-      endingText: encounter.victory,
-      progress: state.adventure.progress[chapter.id]
+      ok: true, mode: "adventure",
+      map: map, mapId: map.id, mapName: map.name, mapLevel: map.level,
+      target: encounter, player: player, enemy: enemyView(encounter), arts: arts,
+      firstHunt: false, gift: null, huntLoot: null, fortune: null,
+      tasksReady: [], newArts: [], newTreasures: [],
+      endingText: encounter.victory
     }, combat);
     if (combat.win) {
       state.adventure.wins += 1;
-      var loot = HUNT_LOOT[chapter.id] || { stones: 0, qi: 0 };
+      var loot = HUNT_LOOT[map.id] || { stones: 0, qi: 0 };
       result.huntLoot = {
         stones: addStones(state, loot.stones || 0),
         qi: addQiAmount(state, loot.qi || 0)
       };
-      if (!huntingGround) {
-        state.adventure.progress[chapter.id] = index + 1;
-        result.progress = index + 1;
-      }
-      if (isBoss) {
-        state.adventure.clears += 1;
-        result.chapterComplete = true;
-        result.reward = applyBattleReward(state, chapter.reward);
-        result.endingText = chapter.outro;
-      } else {
-        var dropped = maybeDropCommonTreasure(state, hashString("drop:" + chapter.id + ":" + encounter.name + ":" + state.adventure.attempts));
-        if (dropped && dropped.newly) result.newTreasures.push(dropped.treasure);
-      }
-      // 机缘先落笔；若恰逢守关首通，随后「了结」纪事仍排在最前。
-      result.fortune = rollFortune(state, chapter.id, "hunt",
-        hashString("fortune:hunt:" + chapter.id + ":" + encounter.name + ":" + state.adventure.attempts), now);
-      if (isBoss) {
+      // 每张地图第一次狩猎获胜即领「初猎馈赠」（属性点、灵气、灵草、灵石、术法与宝物）。
+      // 这不是副本通关：没有进度条、没有三战、没有守关者，之后仍可无限随机遇怪。
+      if (firstHunt) {
+        state.adventure.gifted[map.id] = true;
+        result.firstHunt = true;
+        result.gift = applyBattleReward(state, map.reward);
+        result.endingText = encounter.victory + " " + map.giftText;
         result.newArts = syncLearnedArts(state, now, true);
-        var treasureId = TREASURE_BY_CHAPTER[chapter.id];
+        var treasureId = TREASURE_BY_MAP[map.id];
         if (treasureId) {
           var granted = grantTreasure(state, treasureId);
           if (granted.newly) result.newTreasures.push(granted.treasure);
         }
-        addJournal(state, "adventure", "了结 · " + chapter.title, chapter.outro, now, "山外除祟");
+        addJournal(state, "adventure", "初猎 · " + map.name, map.giftText, now, "山外初猎");
       }
+      result.fortune = rollFortune(state, map.id, "hunt",
+        hashString("fortune:hunt:" + map.id + ":" + encounter.name + ":" + state.adventure.attempts), now);
       if (result.fortune && result.fortune.newTreasures && result.fortune.newTreasures.length) {
         result.fortune.newTreasures.forEach(function (item) { result.newTreasures.push(item); });
       }
+      var dropped = maybeDropCommonTreasure(state, hashString("drop:" + map.id + ":" + encounter.name + ":" + state.adventure.attempts));
+      if (dropped && dropped.newly) result.newTreasures.push(dropped.treasure);
       result.tasksReady = advanceTasks(state, "hunt", 1);
     }
     result.lost = !combat.win;
@@ -2546,12 +2712,14 @@
     return result;
   }
 
-  // 自动化/测试用便捷入口：探寻一次并立刻迎战，不处理逃跑。
-  function challengeAdventure(state, chapterId, now) {
-    var explored = exploreAdventure(state, chapterId, now);
+  // 自动化/测试用便捷入口：随机探寻一次并立刻迎战，不处理逃跑。
+  function challengeAdventure(state, mapId, now) {
+    var explored = exploreAdventure(state, mapId, now);
     if (!explored.ok) return explored;
-    var fought = fightAdventureEncounter(state, chapterId, explored.encounter.name, now);
-    if (fought.ok) fought.explored = { boss: explored.boss, enemyName: explored.encounter.name, progressBefore: explored.progress };
+    var fought = fightAdventureEncounter(state, mapId, explored.encounter.name, now);
+    if (fought.ok) {
+      fought.explored = { mapId: explored.mapId, enemyName: explored.encounter.name, enemyLevel: explored.encounter.level };
+    }
     return fought;
   }
 
@@ -2632,7 +2800,7 @@
       pillsTaken: state.pills.qi + state.pills.insight,
       harvests: state.garden.harvests,
       herbs: state.herbs,
-      adventureClears: state.adventure.clears,
+      mapsGifted: MAPS.filter(function (map) { return state.adventure.gifted[map.id] === true; }).length,
       sectClears: state.sect.clears,
       adventureWins: state.adventure.wins,
       sectWins: state.sect.wins,
@@ -2689,8 +2857,10 @@
     allocateAttr: allocateAttr,
     attrPointsForBreakthrough: attrPointsForBreakthrough,
     attrPointsByRealm: attrPointsByRealm,
-    getAdventureStatus: getAdventureStatus,
+    getMapStatus: getMapStatus,
+    getAdventureStatus: getMapStatus,
     getSectStatus: getSectStatus,
+    getMapPool: getWildPool,
     getWildPool: getWildPool,
     trainAtLocation: trainAtLocation,
     seekAtLocation: seekAtLocation,
@@ -2759,18 +2929,21 @@
     INITIAL_ATTR_POINTS: INITIAL_ATTR_POINTS,
     ADVENTURES: ADVENTURES,
     ADVENTURE_BY_ID: ADVENTURE_BY_ID,
-    ADVENTURE_WILDS: ADVENTURE_WILDS,
+    MAPS: MAPS,
+    MAP_BY_ID: MAP_BY_ID,
     SECT_TIERS: SECT_TIERS,
     SECT_BY_ID: SECT_BY_ID,
     ARTS: ARTS,
     ART_BY_ID: ART_BY_ID,
     ART_SLOTS: ART_SLOTS,
+    ART_BY_MAP: ART_BY_MAP,
     ART_BY_CHAPTER: ART_BY_CHAPTER,
     TREASURES: TREASURES,
     TREASURE_BY_ID: TREASURE_BY_ID,
     TREASURE_SLOT_KEYS: TREASURE_SLOT_KEYS,
     TREASURE_SLOTS: TREASURE_SLOTS,
     TREASURE_SLOT_LABELS: TREASURE_SLOT_LABELS,
+    TREASURE_BY_MAP: TREASURE_BY_MAP,
     TREASURE_BY_CHAPTER: TREASURE_BY_CHAPTER,
     TREASURE_BY_SECT: TREASURE_BY_SECT,
     COMMON_TREASURE_IDS: COMMON_TREASURE_IDS,
