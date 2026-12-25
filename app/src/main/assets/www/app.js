@@ -7,7 +7,7 @@
   var Game = E.Game;
 
   var SAVE_KEY = "yunxiu-wendao-save-v1";
-  var APP_VERSION = "1.5.0";
+  var APP_VERSION = "1.6.0";
   var JOURNAL_VISIBLE = 20;
   var app = {
     state: null,
@@ -23,6 +23,7 @@
     resetTimer: null,
     resetArmed: false,
     adventureMode: "adventure",
+    caveMode: "choose",
     sectTab: "tasks",
     panelTab: "overview",
     originDraft: null,
@@ -102,7 +103,8 @@
 
   function qiFlowStep(ts) {
     qiFlow.raf = 0;
-    if (!qiFlow.ready || reducedMotion() || app.tab !== "practice" || document.hidden) {
+    if (!qiFlow.ready || reducedMotion() || app.tab !== "practice" || document.hidden ||
+        !app.state || app.state.cultivating === false) {
       qiFlow.lastTs = 0;
       return;
     }
@@ -121,6 +123,7 @@
   function startQiFlow() {
     if (!qiFlow.ready || reducedMotion() || qiFlow.raf) return;
     if (document.hidden || app.tab !== "practice") return;
+    if (!app.state || app.state.cultivating === false) return;
     qiFlow.lastTs = 0;
     qiFlow.raf = window.requestAnimationFrame(qiFlowStep);
   }
@@ -527,6 +530,8 @@
     app.pendingOffline = null;
     app.tab = "practice";
     app.adventureMode = "adventure";
+    app.caveMode = "choose";
+    app.panelTab = "overview";
     app.sectTab = "tasks";
     app.originDraft = null;
     renderAll();
@@ -610,7 +615,12 @@
 
   /* ---------- 页签 ---------- */
   function switchTab(name, focus) {
-    if (["practice", "scrolls", "cave", "travel", "adventure"].indexOf(name) < 0) name = "practice";
+    // 兼容旧入口：功法旧页 -> 人物·功法；云游旧页 -> 历练·云游。
+    if (name === "scrolls") { name = "character"; app.panelTab = "techniques"; }
+    else if (name === "travel") { name = "adventure"; app.adventureMode = "travel"; }
+    if (["practice", "character", "cave", "sect", "adventure"].indexOf(name) < 0) name = "practice";
+    var previous = app.tab;
+    if (name === "cave" && previous !== "cave") app.caveMode = "choose";
     app.tab = name;
     $all(".page").forEach(function (page) { page.hidden = page.getAttribute("data-page") !== name; });
     $all(".nav-btn").forEach(function (btn) {
@@ -621,8 +631,15 @@
     });
     var scroll = byId("mainScroll");
     if (scroll) scroll.scrollTop = 0;
+    if (name === "character") buildCharacter();
+    else if (name === "cave") buildCave();
+    else if (name === "sect") buildSect();
+    else if (name === "adventure") {
+      buildAdventure();
+      if (app.adventureMode === "travel") buildTravel();
+    }
     if (qiFlow.ready) {
-      if (name === "practice") startQiFlow();
+      if (name === "practice" && app.state.cultivating !== false) startQiFlow();
       else stopQiFlow();
     }
     updateLive(Date.now());
@@ -730,13 +747,79 @@
     '</section>';
   }
 
+  function forgeEntryHtml(info) {
+    var item = info.item;
+    var label;
+    var disabled = "";
+    if (info.owned) { label = "已炼成"; disabled = " disabled"; }
+    else if (!info.unlocked) { label = E.REALMS[info.unlockStage].name + "开启"; disabled = " disabled"; }
+    else if (!info.enoughStones) { label = "灵石不足 · " + fmtInt(info.recipe.stones); disabled = " disabled"; }
+    else if (!info.enoughHerbs) { label = "青元草不足 · " + fmtInt(info.recipe.herbs); disabled = " disabled"; }
+    else { label = "开炉炼器"; }
+    return '<div class="art-entry forge-entry' + (info.owned ? " is-owned" : "") + '" data-forge-card="' + info.id + '">' +
+      '<span class="entry-glyph" aria-hidden="true">' + escapeHtml(item.glyph) + '</span>' +
+      '<div class="entry-main">' +
+        '<div class="entry-title"><strong>' + escapeHtml(item.name) + '</strong>' +
+          '<span class="entry-tag">' + escapeHtml(E.TREASURE_SLOTS[item.slot] || "") + '</span>' +
+          '<span class="entry-tag is-rarity">' + escapeHtml(item.rarity) + '</span></div>' +
+        '<p class="entry-desc">' + escapeHtml(item.desc) + '</p>' +
+        '<p class="entry-flavor">' + escapeHtml(item.flavor) + '</p>' +
+        '<p class="forge-cost">' + (info.owned ? "已炼成 · 可在「人物」页装备" : "所需 · 灵石 " + fmtInt(info.recipe.stones) + " · 青元草 " + fmtInt(info.recipe.herbs)) + '</p>' +
+      '</div>' +
+      '<button class="entry-btn forge-btn" type="button" data-action="forge-artifact" data-recipe="' + info.id + '"' + disabled + '>' + escapeHtml(label) + '</button>' +
+    '</div>';
+  }
+
+  function forgeCardHtml() {
+    var s = app.state;
+    var list = E.FORGE_RECIPES.map(function (recipe) {
+      return forgeEntryHtml(Game.getForgeInfo(s, recipe.id));
+    }).join("");
+    return '<section class="card forge-card" id="forgeCard" aria-labelledby="forgeTitle">' +
+      '<div class="section-card-head">' +
+        '<div><p class="eyebrow">炼器 · 炉火</p><h3 id="forgeTitle">炼器炉</h3></div>' +
+        '<span class="soft-tag" data-forge-wallet>灵石 ' + fmtInt(s.stones) + ' · 青元草 ' + fmtInt(s.herbs) + '</span>' +
+      '</div>' +
+      '<p class="card-desc">以灵石为骨、青元草为引，亲手炼成法器与宝物。每件只能炼成一次，成器后可在「人物」页装备。</p>' +
+      '<div class="sect-shop-list forge-list">' + list + '</div>' +
+      '<p class="alchemy-note">炼器会消耗材料并记入修士履历；器成后自动填入空余佩位，同类宝物不会强行替换。</p>' +
+    '</section>';
+  }
+
+  function caveChoiceHtml() {
+    return '<div class="cave-choice-grid">' +
+      '<button class="cave-choice" type="button" data-action="cave-mode" data-mode="cultivation">' +
+        '<span class="cave-choice-seal" aria-hidden="true">修</span>' +
+        '<span class="cave-choice-copy"><small>静室 · 阵法 · 灵田</small><strong>修炼</strong><span>入静室调聚灵阵、照料灵田；若已停功，可回修行页继续打坐。</span></span>' +
+        '<span class="cave-choice-go" aria-hidden="true">入静 ›</span>' +
+      '</button>' +
+      '<button class="cave-choice" type="button" data-action="cave-mode" data-mode="forge">' +
+        '<span class="cave-choice-seal" aria-hidden="true">器</span>' +
+        '<span class="cave-choice-copy"><small>炉火 · 法器 · 丹药</small><strong>炼器</strong><span>开炉打造法器宝物，亦可借丹炉炼丹；炉火不熄，器物自成。</span></span>' +
+        '<span class="cave-choice-go" aria-hidden="true">开炉 ›</span>' +
+      '</button>' +
+    '</div>';
+  }
+
   function buildCave() {
     var root = byId("caveContent");
     if (!root) return;
     var s = app.state;
     if (s.realm < 1) {
       root.innerHTML = lockedView("cave", "icon-bamboo-gate", "竹隐小庐，尚待君开",
-        "破入炼气二层，可打理灵田、开炉炼丹。先回庐静修，待经脉渐通，松风自会引你入门。");
+        "破入炼气二层，可入洞府修炼阵法灵田，或开炉炼器炼丹。先回庐静修，待经脉渐通，松风自会引你入门。");
+      return;
+    }
+    if (["choose", "cultivation", "forge"].indexOf(app.caveMode) < 0) app.caveMode = "choose";
+    if (app.caveMode === "choose") {
+      root.innerHTML =
+        '<header class="page-heading">' +
+          '<p class="eyebrow">竹隐小庐 · 洞府别院</p>' +
+          '<h2>洞府</h2>' +
+          '<p class="page-lede">入洞府前先择一处：去静室修炼，或到炉边炼器。两处皆可回来，不急。</p>' +
+        '</header>' +
+        caveChoiceHtml() +
+        '<p class="page-footnote"><span aria-hidden="true">※</span>洞府中的布阵、种植、炼丹与炼器都算外事，会停下打坐；可回修行页继续修炼。</p>';
       return;
     }
     var g = Game.getGardenStats(s);
@@ -780,27 +863,7 @@
       }
       alchemyBody += '<p class="alchemy-note">丹成即服，药力永久留存；不设时限，不必追赶。破境丹炼成一枚便可，待修为盈满时再服。</p>';
     }
-    root.innerHTML =
-      '<header class="page-heading">' +
-        '<p class="eyebrow">竹隐小庐 · 阵法 · 灵田 · 丹炉</p>' +
-        '<h2>洞府</h2>' +
-        '<p class="page-lede">布阵聚灵，引泉灌畦，候火炼丹。草木有时，炉火亦有时。</p>' +
-      '</header>' +
-      formationCardHtml() +
-      '<div class="cave-summary"><span>庐中灵草</span><span>青元草 <strong data-herbs>0</strong> 株</span></div>' +
-      '<section class="card garden-card" aria-labelledby="gardenTitle">' +
-        '<div class="section-card-head">' +
-          '<div><p class="eyebrow">灵田 · 三畦</p><h3 id="gardenTitle">春雨畦</h3></div>' +
-          '<span class="soft-tag" data-garden-tag></span>' +
-        '</div>' +
-        '<p class="card-desc">青元草喜山雾，需静候 <span data-garden-grow></span> 息方能采收。离线时也照常生长。</p>' +
-        '<div class="plots" role="group" aria-label="三畦灵田">' + plots + '</div>' +
-        '<button class="primary-btn" id="tendBtn" type="button" data-action="tend-garden"></button>' +
-        '<div class="garden-upgrade-row">' +
-          '<div class="garden-upgrade-copy"><strong data-garden-up-level></strong><span data-garden-up-effect></span></div>' +
-          '<button class="buy-btn" type="button" data-action="upgrade-garden"></button>' +
-        '</div>' +
-      '</section>' +
+    var alchemyHtml =
       '<section class="card alchemy-card" aria-labelledby="alchemyTitle">' +
         '<div class="section-card-head">' +
           '<div><p class="eyebrow">丹炉 · 竹火</p><h3 id="alchemyTitle">竹火丹炉</h3></div>' +
@@ -809,6 +872,45 @@
         '<p class="card-desc">以青元草入炉，借灵气成丹。</p>' +
         alchemyBody +
       '</section>';
+    var isCultivation = app.caveMode === "cultivation";
+    var header =
+      '<header class="page-heading cave-subheading">' +
+        '<button class="cave-back" type="button" data-action="cave-mode" data-mode="choose">‹ 洞府</button>' +
+        '<p class="eyebrow">' + (isCultivation ? "洞府 · 修炼" : "洞府 · 炼器") + '</p>' +
+        '<h2>' + (isCultivation ? "修炼" : "炼器") + '</h2>' +
+        '<p class="page-lede">' + (isCultivation
+          ? "静室、聚灵阵与灵田。阵法聚天地灵气，灵田养青元草；真正打坐入定在「修行」页。"
+          : "开炉炼器，以灵石与青元草铸成法器宝物；炉火也用来炼丹。") + '</p>' +
+      '</header>';
+    if (isCultivation) {
+      var active = s.cultivating !== false;
+      var gardenHtml =
+        '<div class="cave-summary"><span>庐中灵草</span><span>青元草 <strong data-herbs>0</strong> 株</span></div>' +
+        '<section class="card garden-card" aria-labelledby="gardenTitle">' +
+          '<div class="section-card-head">' +
+            '<div><p class="eyebrow">灵田 · 三畦</p><h3 id="gardenTitle">春雨畦</h3></div>' +
+            '<span class="soft-tag" data-garden-tag></span>' +
+          '</div>' +
+          '<p class="card-desc">青元草喜山雾，需静候 <span data-garden-grow></span> 息方能采收。离线时也照常生长。</p>' +
+          '<div class="plots" role="group" aria-label="三畦灵田">' + plots + '</div>' +
+          '<button class="primary-btn" id="tendBtn" type="button" data-action="tend-garden"></button>' +
+          '<div class="garden-upgrade-row">' +
+            '<div class="garden-upgrade-copy"><strong data-garden-up-level></strong><span data-garden-up-effect></span></div>' +
+            '<button class="buy-btn" type="button" data-action="upgrade-garden"></button>' +
+          '</div>' +
+        '</section>';
+      root.innerHTML = header +
+        '<div class="card cave-cultivate-call">' +
+          '<div><p class="eyebrow">静室</p><h3>' + (active ? "正在打坐 · 灵气自聚" : "已停功 · 回修行页继续修炼") + '</h3>' +
+          '<p class="card-desc">' + (active
+            ? "你正在打坐，每息灵气与修为自行运转。若去做外事，会停下修炼。"
+            : "外事已停下打坐，灵息不再自行运转。回修行页手动继续修炼，或轻触吐纳珠。") + '</p></div>' +
+          '<button class="primary-btn" type="button" data-action="resume-cultivation">' + (active ? "回修行页" : "回修行页继续修炼") + '</button>' +
+        '</div>' +
+        formationCardHtml() + gardenHtml;
+    } else {
+      root.innerHTML = header + forgeCardHtml() + alchemyHtml;
+    }
   }
 
   function journeyHtml() {
@@ -886,13 +988,7 @@
         "破入炼气三层，可携一只行囊，漫游青岚山水。途中不争不战，只收几页见闻、几株灵草。");
       return;
     }
-    var stats = Game.getStats(s);
     root.innerHTML =
-      '<header class="page-heading">' +
-        '<p class="eyebrow">行旅 · 山水见闻</p>' +
-        '<h2>云游</h2>' +
-        '<p class="page-lede">行到水穷处，坐看云起时。一程只访一处，归来时自有清风满袖。</p>' +
-      '</header>' +
       journeyHtml() +
       '<div class="travel-section-title"><h3>择一处启程</h3><span>不争不战 · 随缘见闻</span></div>' +
       '<div class="travel-list">' + E.TRAVELS.map(travelCardHtml).join("") + '</div>' +
@@ -951,7 +1047,7 @@
         '</div>' +
         '<div class="adv-head-side">' +
           '<span class="points-chip' + (s.attrs.free > 0 ? " has-points" : "") + '" data-adv-points>' + pointsLabel(s.attrs.free) + '</span>' +
-          '<button class="panel-link" type="button" data-action="open-profile">个人面板<span aria-hidden="true">›</span></button>' +
+          '<button class="panel-link" type="button" data-action="switch-tab" data-tab="character">人物面板<span aria-hidden="true">›</span></button>' +
         '</div>' +
       '</div>' +
       '<div class="attr-grid">' + tiles + '</div>' +
@@ -967,9 +1063,9 @@
     var stats = Game.getStats(s);
     var modes = [
       { id: "adventure", label: "山外地图", count: stats.mapsGifted + "/" + E.MAPS.length },
-      { id: "sect", label: "宗门", count: stats.sectRankShort }
+      { id: "travel", label: "云游", count: s.travel.active ? "行旅中" : stats.trips + " 程" }
     ];
-    return '<div class="subnav" role="group" aria-label="历练玩法">' + modes.map(function (mode) {
+    return '<div class="subnav" role="group" aria-label="历练与云游">' + modes.map(function (mode) {
       var active = app.adventureMode === mode.id;
       return '<button class="subnav-btn' + (active ? " is-active" : "") + '" type="button" data-action="adventure-mode" data-mode="' + mode.id + '" aria-pressed="' + (active ? "true" : "false") + '">' +
         '<span>' + mode.label + '</span><span class="subnav-count">' + mode.count + '</span>' +
@@ -1198,32 +1294,52 @@
     if (!root) return;
     var s = app.state;
     var stats = Game.getStats(s);
-    var panel;
-    if (app.adventureMode === "sect") {
-      if (["tasks", "shop", "duels"].indexOf(app.sectTab) < 0) app.sectTab = "tasks";
-      var sectBody = app.sectTab === "tasks" ? sectTasksHtml() : (app.sectTab === "shop" ? sectShopHtml() : sectDuelHtml());
-      panel = sectHeaderHtml() + sectTabsHtml(app.sectTab) + '<div id="sectTabBody" role="tabpanel">' + sectBody + '</div>';
-    } else {
-      panel = s.realm < 1
+    if (app.adventureMode === "travel") {
+      root.innerHTML =
+        '<header class="page-heading">' +
+          '<p class="eyebrow">行旅 · 山水见闻</p>' +
+          '<h2>云游</h2>' +
+          '<p class="page-lede">行到水穷处，坐看云起时。一程只访一处，归来时自有清风满袖。</p>' +
+        '</header>' +
+        adventureSubnavHtml(s) +
+        '<div id="travelContent"></div>';
+      return;
+    }
+    var panel = s.realm < 1
         ? lockedView("cave", "icon-adventure", "山外有路，尚待出庐",
           "破入炼气二层，便可下山闯荡。山外六张地图按修为开启，各有自己的地图等级与妖兽等级范围；进入后可静修、寻宝或猎杀妖兽，每次猎杀随机遇见本图四种妖兽之一，可迎战也可退走。每张地图初次猎杀获胜可得初猎馈赠（属性点、术法、宝物与灵石）。", "炼气二层开启")
         : '<div class="map-list">' + E.MAPS.map(chapterCardHtml).join("") + '</div>' +
           (stats.mapsGifted >= E.MAPS.length ? '<div class="finished-note"><strong>六图皆探</strong><p>山外六张地图都已初猎，仍可随时回去静修、寻宝、狩猎妖兽，碰一碰山中机缘。</p></div>' : "");
-    }
     root.innerHTML =
       '<header class="page-heading">' +
-        '<p class="eyebrow">山外山 · 宗内门</p>' +
-        '<h2>历练</h2>' +
-        '<p class="page-lede">山外六图，择地而往。地图等级决定出没妖兽的等级；可静修养气、寻宝积灵石，或猎杀妖兽碰一碰机缘。回宗接任务、换宝物、登台比试。</p>' +
+        '<p class="eyebrow">山外山 · 择图而行</p>' +
+        '<h2>山外地图</h2>' +
+        '<p class="page-lede">山外六图，择地而往。地图等级决定出没妖兽的等级；可静修养气、寻宝积灵石，或猎杀妖兽碰一碰机缘。云游则在「云游」页签。</p>' +
       '</header>' +
       characterCardHtml() +
       adventureSubnavHtml(s) +
       panel +
       '<div class="stat-grid three" aria-label="历练小计">' +
         '<div class="stat-cell"><span>已探地图</span><strong>' + stats.mapsGifted + ' / ' + E.MAPS.length + '</strong></div>' +
-        '<div class="stat-cell"><span>宗门夺魁</span><strong>' + stats.sectClears + ' / ' + E.SECT_TIERS.length + '</strong></div>' +
+        '<div class="stat-cell"><span>云游</span><strong>' + stats.trips + ' 程</strong></div>' +
         '<div class="stat-cell"><span>修炼速度</span><strong data-adv-speed>' + fmtSpeed(stats.cultivationSpeed) + '</strong></div>' +
       '</div>';
+  }
+
+  function buildSect() {
+    var root = byId("sectContent");
+    if (!root) return;
+    if (["tasks", "shop", "duels"].indexOf(app.sectTab) < 0) app.sectTab = "tasks";
+    var body = app.sectTab === "tasks" ? sectTasksHtml() : (app.sectTab === "shop" ? sectShopHtml() : sectDuelHtml());
+    root.innerHTML =
+      '<header class="page-heading">' +
+        '<p class="eyebrow">青岚宗 · 山门</p>' +
+        '<h2 id="sectTitle">宗门</h2>' +
+        '<p class="page-lede">宗门是山门与归处：看弟子品阶、接差事、以贡献换宝物，或在五座擂台上与同门切磋。</p>' +
+      '</header>' +
+      sectHeaderHtml() +
+      sectTabsHtml(app.sectTab) +
+      '<div id="sectTabBody" role="tabpanel">' + body + '</div>';
   }
 
   function updateAdventureLive(now) {
@@ -1438,9 +1554,6 @@
     renderAll();
     updateLive(now);
     announce(E.ATTRS[attr].name + " +1，当前 " + res.value + "；尚余 " + res.remaining + " 点。");
-    if (app.modalOpen && app.modalKind === "profile") {
-      openProfileModal('[data-action="allocate-attr"][data-attr="' + attr + '"]');
-    }
     if (Date.now() - app.lastSave > 4500) writeSave();
   }
 
@@ -1453,10 +1566,11 @@
     var s = app.state;
     var tabs = [
       { id: "overview", label: "根骨", sub: "属性 · 战绩" },
+      { id: "techniques", label: "功法", sub: "四卷 · 速度" },
       { id: "arts", label: "术法", sub: s.arts.equipped.length + " / " + E.ART_SLOTS + " 运转" },
       { id: "treasures", label: "宝物", sub: s.treasures.owned.length + " / " + E.TREASURES.length + " 已得" }
     ];
-    return '<div class="panel-tabs" role="tablist" aria-label="个人面板栏目">' + tabs.map(function (tab) {
+    return '<div class="panel-tabs character-tabs" role="tablist" aria-label="人物栏目">' + tabs.map(function (tab) {
       var active = tab.id === activeTab;
       return '<button class="panel-tab' + (active ? " is-active" : "") + '" type="button" role="tab" aria-selected="' + (active ? "true" : "false") +
         '" aria-controls="panelBody" data-action="panel-tab" data-tab="' + tab.id + '"' + (active ? " data-autofocus" : "") + '>' +
@@ -1596,45 +1710,59 @@
       (entries || '<div class="panel-empty">尚未寻得宝物。去山外地图初猎、参加宗门大比，寻常遇怪时也可能掉落——不妨先去「历练」走一遭。</div>');
   }
 
-  function openProfileModal(focusSelector) {
-    if (!app.state) return;
-    if (app.modalOpen && app.modalKind !== "profile") return;
+  function characterTabBodyHtml(tab) {
+    if (tab === "techniques") {
+      return '<div class="speed-banner" id="techniqueSpeedBanner"></div>' +
+        '<div class="scroll-list" id="upgradeList"></div>' +
+        '<p class="page-footnote"><span aria-hidden="true">※</span>修炼速度按「初始 1 + 功法 + 聚灵阵 + 词条/宝物」相加计算；参悟功法只耗灵气，不耗修为。</p>';
+    }
+    if (tab === "arts") return panelArtsHtml();
+    if (tab === "treasures") return panelTreasuresHtml();
+    return panelOverviewHtml();
+  }
+
+  function buildCharacter() {
+    var root = byId("characterContent");
+    if (!root || !app.state) return;
     var s = app.state;
-    if (!s.traits.chosen) return;
-    if (["overview", "arts", "treasures"].indexOf(app.panelTab) < 0) app.panelTab = "overview";
+    if (["overview", "techniques", "arts", "treasures"].indexOf(app.panelTab) < 0) app.panelTab = "overview";
     var tab = app.panelTab;
     var trait = Game.getTrait(s);
     var title = Game.getPlayerTitle(s);
     var rank = Game.getSectRank(s);
-    var body =
-      '<div class="profile-head">' +
-        '<span class="profile-seal" aria-hidden="true">' + escapeHtml(trait ? trait.glyph : "修") + '</span>' +
-        '<div class="profile-id">' +
-          '<p class="modal-kicker">个人面板 · 修士档案</p>' +
-          '<h3 id="profileTitle">' + escapeHtml(title) + '</h3>' +
-          '<p class="profile-sub">' + escapeHtml(E.REALMS[s.realm].name) + ' · 本命词条「' + escapeHtml(trait ? trait.name : "未定") + '」 · 宗门' + escapeHtml(rank.name) + '</p>' +
+    root.innerHTML =
+      '<header class="page-heading">' +
+        '<p class="eyebrow">人物 · 修士档案</p>' +
+        '<h2 id="characterTitle">人物</h2>' +
+        '<p class="page-lede">根骨、功法、术法与宝物都归在这一页。分配属性、参悟功法、运转术法、更换宝物均即时生效。</p>' +
+      '</header>' +
+      '<section class="card character-card" aria-label="人物面板">' +
+        '<div class="profile-head">' +
+          '<span class="profile-seal" aria-hidden="true">' + escapeHtml(trait ? trait.glyph : "修") + '</span>' +
+          '<div class="profile-id">' +
+            '<p class="eyebrow">个人面板 · 修士档案</p>' +
+            '<h3 id="profileTitle">' + escapeHtml(title) + '</h3>' +
+            '<p class="profile-sub">' + escapeHtml(E.REALMS[s.realm].name) + ' · 本命词条「' + escapeHtml(trait ? trait.name : "未定") + '」 · 宗门' + escapeHtml(rank.name) + '</p>' +
+          '</div>' +
         '</div>' +
-      '</div>' +
-      panelTabsHtml(tab) +
-      '<div class="panel-body" id="panelBody" role="tabpanel" aria-label="' + tab + '">' +
-        (tab === "overview" ? panelOverviewHtml() : (tab === "arts" ? panelArtsHtml() : panelTreasuresHtml())) +
-      '</div>';
-    openModal(modalShell("profile", "profileTitle", "profile-modal", body), "profile");
-    if (focusSelector) {
-      window.setTimeout(function () {
-        var target = $("#modalRoot " + focusSelector);
-        if (target && !target.disabled) {
-          try { target.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
-        }
-      }, 75);
-    }
+        panelTabsHtml(tab) +
+        '<div class="panel-body character-panel" id="panelBody" role="tabpanel" aria-label="' + escapeHtml(tab) + '">' +
+          characterTabBodyHtml(tab) +
+        '</div>' +
+      '</section>';
+    if (tab === "techniques") buildUpgrades();
   }
 
   function setPanelTab(tab) {
-    if (["overview", "arts", "treasures"].indexOf(tab) < 0) return;
+    if (["overview", "techniques", "arts", "treasures"].indexOf(tab) < 0) return;
     app.panelTab = tab;
     Sound.tap();
-    openProfileModal('[data-action="panel-tab"][data-tab="' + tab + '"]');
+    buildCharacter();
+    updateLive(Date.now());
+    var target = $('[data-action="panel-tab"][data-tab="' + tab + '"]');
+    if (target) {
+      try { target.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
+    }
   }
 
   function doToggleArt(button) {
@@ -1651,7 +1779,6 @@
     vibrate(7);
     renderAll();
     updateLive(now);
-    openProfileModal('[data-action="toggle-art"][data-art="' + id + '"]');
     toast((res.equipped ? "运转" : "收功") + " · " + res.name);
     announce("术法「" + res.name + "」" + (res.equipped ? "已运转" : "已收功") + "，当前运转 " + res.equippedCount + " 门。");
     if (Date.now() - app.lastSave > 4500) writeSave();
@@ -1670,7 +1797,6 @@
     vibrate(7);
     renderAll();
     updateLive(now);
-    openProfileModal('[data-action="toggle-treasure"][data-treasure="' + id + '"]');
     toast((res.equipped ? "已装备" : "已卸下") + " · " + res.name);
     announce("宝物「" + res.name + "」" + (res.equipped ? "已装备" : "已卸下") + "。");
     if (Date.now() - app.lastSave > 4500) writeSave();
@@ -1922,10 +2048,25 @@
   }
 
   function setAdventureMode(mode) {
-    if (mode !== "adventure" && mode !== "sect") return;
+    if (mode !== "adventure" && mode !== "travel") return;
     app.adventureMode = mode;
     renderAll();
     updateLive(Date.now());
+  }
+
+  function setCaveMode(mode) {
+    if (mode !== "choose" && mode !== "cultivation" && mode !== "forge") return;
+    app.caveMode = mode;
+    Sound.tap();
+    renderAll();
+    updateLive(Date.now());
+    var scroll = byId("mainScroll");
+    if (scroll) scroll.scrollTop = 0;
+    var root = byId("caveContent");
+    if (root) {
+      var first = root.querySelector(".cave-choice, .cave-back");
+      if (first) { try { first.focus({ preventScroll: true }); } catch (err) { /* ignore */ } }
+    }
   }
 
   function setSectTab(tab) {
@@ -2363,7 +2504,7 @@
     document.title = "云岫问道 · " + realm.name;
 
     setText(byId("resQi"), fmtAmount(s.qi));
-    setText(byId("resQiRate"), "+" + fmtRate(effects.qiPerSec) + " / 息");
+    setText(byId("resQiRate"), "+" + fmtRate(effects.passiveQiPerSec) + " / 息");
     if (s.realm >= 1) {
       setText(byId("resHerbs"), fmtInt(s.herbs));
       setText(byId("resHerbSub"), "灵田每畦 " + Game.getGardenStats(s).yieldPerPlot + " 株");
@@ -2375,8 +2516,8 @@
     setText(byId("resSpeed"), fmtSpeed(effects.cultivationSpeed));
     setText(byId("resRealmHint"), next ? "下一境" : "已圆满");
     setText(byId("orbGain"), "+" + fmtRate(effects.tapQi) + " 灵气");
-    setText(byId("cultRate"), "+" + fmtRate(effects.cultivationPerSec));
-    setText(byId("cultSpeed"), "修炼速度 " + fmtSpeed(effects.cultivationSpeed));
+    setText(byId("cultRate"), "+" + fmtRate(effects.passiveCultivationPerSec));
+    setText(byId("cultSpeed"), "修炼速度 " + fmtSpeed(effects.cultivationSpeed) + (effects.cultivating ? "" : " · 已停功"));
 
     var cultValue = byId("cultValue");
     var cultReq = byId("cultReq");
@@ -2440,6 +2581,21 @@
 
     var guide = byId("guideTip");
     if (guide) guide.hidden = !(s.realm === 0 && !s.flags.guideDismissed);
+    var cultivating = s.cultivating !== false;
+    var meditationState = byId("meditationState");
+    if (meditationState) {
+      setText(meditationState, cultivating ? "打坐中 · 灵气自聚" : "已停功 · 点此继续修炼");
+      setDisabled(meditationState, cultivating);
+      meditationState.classList.toggle("is-paused", !cultivating);
+      meditationState.setAttribute("aria-label", cultivating ? "正在打坐修炼" : "已停止修炼，点击继续修炼");
+    }
+    setText(byId("meditationNote"), cultivating ? "外事会停功，回此续修" : "灵息已停 · 请手动继续");
+    var heroWrap = $(".hero-wrap");
+    if (heroWrap) heroWrap.classList.toggle("is-paused", !cultivating);
+    if (qiFlow.ready) {
+      if (!cultivating || app.tab !== "practice" || document.hidden) stopQiFlow();
+      else startQiFlow();
+    }
     applyQuickSoundUI();
     updateUpgradeCards();
     updateCaveLive(now);
@@ -2458,10 +2614,11 @@
     var focusTrait = active && active.getAttribute ? active.getAttribute("data-trait") : null;
     var focusChapter = active && active.getAttribute ? active.getAttribute("data-chapter") : null;
     var focusTier = active && active.getAttribute ? active.getAttribute("data-tier") : null;
-    buildUpgrades();
+    buildCharacter();
     buildCave();
-    buildTravel();
+    buildSect();
     buildAdventure();
+    buildTravel();
     updateLive(app.now || Date.now());
     if (focusAction) {
       var selector = '[data-action="' + focusAction + '"]';
@@ -2473,7 +2630,8 @@
       if (focusTrait) selector += '[data-trait="' + focusTrait + '"]';
       if (focusChapter) selector += '[data-chapter="' + focusChapter + '"]';
       if (focusTier) selector += '[data-tier="' + focusTier + '"]';
-      var replacement = $(selector);
+      // 同一动作可能同时出现在人物页与历练页的角色卡中，优先把焦点还给当前页面的按钮。
+      var replacement = $('.page[data-page="' + app.tab + '"] ' + selector) || $(selector);
       if (replacement && !replacement.disabled) {
         try { replacement.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
       }
@@ -2521,6 +2679,50 @@
     }
   }
 
+  function doResumeCultivation() {
+    if (app.modalOpen) return;
+    var now = Date.now();
+    var wasStopped = app.state.cultivating === false;
+    var res = Game.resumeCultivation(app.state, now);
+    if (!res.ok) return;
+    app.dirty = true;
+    Sound.buy();
+    vibrate(8);
+    writeSave();
+    if (app.tab !== "practice") switchTab("practice", true);
+    updateLive(now);
+    if (wasStopped) {
+      toast("重续修炼 · " + fmtSpeed(res.speed) + " 修炼速度");
+      announce("继续修炼，灵气开始自行汇聚。");
+    }
+  }
+
+  function doForgeArtifact(button) {
+    if (app.modalOpen) return;
+    var id = button.getAttribute("data-recipe");
+    var now = Date.now();
+    var res = Game.forgeArtifact(app.state, id, now);
+    if (!res.ok) {
+      if (res.reason === "stones") toast("灵石不足，尚差 " + fmtInt(res.cost - app.state.stones));
+      else if (res.reason === "herbs") toast("青元草不足，尚差 " + fmtInt(res.cost - app.state.herbs));
+      else if (res.reason === "locked") toast("境界未至，炉火尚不可炼此器");
+      else if (res.reason === "owned") toast("此器已炼成，无需再炼");
+      else toast("炼器炉火暂不可用");
+      return;
+    }
+    app.dirty = true;
+    Sound.breakthrough();
+    vibrate(18);
+    writeSave();
+    renderAll();
+    updateLive(now);
+    var fitted = res.granted && res.granted.equipped;
+    toast("器成 · " + res.name + (fitted ? " · 已自动佩戴" : " · 可在人物页装备"));
+    announce("炼器成功：「" + res.name + "」。" + (fitted ? "已自动佩戴。" : "可在人物页装备。"));
+    var focus = $('[data-action="forge-artifact"][data-recipe="' + id + '"]');
+    if (focus) { try { focus.focus({ preventScroll: true }); } catch (err) { /* ignore */ } }
+  }
+
   function doTap(button, event) {
     if (app.modalOpen) return;
     var now = Date.now();
@@ -2542,7 +2744,8 @@
       if (res.reason === "pill") {
         Sound.harvest();
         switchTab("cave", true);
-        toast("修为已满，尚缺 " + res.pill.name + "，且往丹房炼制");
+        setCaveMode("forge");
+        toast("修为已满，尚缺 " + res.pill.name + "，已到炼器·丹房");
         window.setTimeout(function () {
           var target = $("[data-break-pill]");
           if (target) {
@@ -2725,6 +2928,9 @@
       case "confirm-origin": doConfirmOrigin(); break;
       case "allocate-attr": doAllocateAttr(element); break;
       case "adventure-mode": setAdventureMode(element.getAttribute("data-mode")); break;
+      case "cave-mode": setCaveMode(element.getAttribute("data-mode")); break;
+      case "resume-cultivation": doResumeCultivation(); break;
+      case "forge-artifact": doForgeArtifact(element); break;
       case "sect-tab": setSectTab(element.getAttribute("data-tab")); break;
       case "explore-adventure": doExploreAdventure(element.getAttribute("data-chapter")); break;
       case "fight-adventure": doFightAdventure(element); break;
@@ -2737,7 +2943,7 @@
       case "exchange-treasure": doExchangeTreasure(element); break;
       case "open-sect": openSectIntro(element.getAttribute("data-tier")); break;
       case "start-sect": doStartSectBattle(element.getAttribute("data-tier")); break;
-      case "open-profile": openProfileModal(); break;
+    case "open-profile": switchTab("character", true); break;
       case "panel-tab": setPanelTab(element.getAttribute("data-tab")); break;
       case "toggle-art": doToggleArt(element); break;
       case "toggle-treasure": doToggleTreasure(element); break;

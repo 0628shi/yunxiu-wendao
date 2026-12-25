@@ -9,7 +9,7 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
 
-  var VERSION = 5;
+  var VERSION = 6;
   var PLOT_COUNT = 3;
   var GARDEN_MAX_LEVEL = 12;
   var OFFLINE_MIN_SECONDS = 90;
@@ -802,6 +802,26 @@
       id: "danxia_gourd", name: "丹霞葫芦", slot: "accessory", rarity: "宗品", glyph: "葫",
       desc: "灵田每畦多收 1 株；修炼速度 +4%。", flavor: "丹房执事用来装灵种的小葫芦，倒出来的种子总带着淡淡霞光。",
       bonus: { gardenYieldAdd: 1, cultPct: 0.04 }
+    },
+    {
+      id: "peachwood_sword", name: "青岚桃木剑", slot: "weapon", rarity: "灵品", glyph: "桃",
+      desc: "攻击 +6%；术法威力 +8%。", flavor: "取青岚山向阳桃木削成三尺木剑，剑身不沾血，只引清气。",
+      bonus: { atkPct: 0.06, spellPct: 0.08 }
+    },
+    {
+      id: "iron_heart_mirror", name: "玄铁护心镜", slot: "armor", rarity: "灵品", glyph: "镜",
+      desc: "气血上限 +10%；每回合回复 1%。", flavor: "以乌玄铁与赤铜合炼，镜背錾着避火纹；心口微温，寒暑不侵。",
+      bonus: { hpPct: 0.10, regenPct: 0.01 }
+    },
+    {
+      id: "cloud_jade", name: "流云玉佩", slot: "accessory", rarity: "灵品", glyph: "云",
+      desc: "闪避 +3%；修炼速度 +4%。", flavor: "玉中有云絮缓缓流动，佩之步履轻快，入定也更容易沉下心。",
+      bonus: { dodgeAdd: 0.03, cultPct: 0.04 }
+    },
+    {
+      id: "starlight_orb", name: "星火珠", slot: "accessory", rarity: "宗品", glyph: "珠",
+      desc: "会心 +3%；术法威力 +10%。", flavor: "炼器时聚星火成珠，半透明，像凝住了一滴晨星。",
+      bonus: { critAdd: 0.03, spellPct: 0.10 }
     }
   ];
   var TREASURE_BY_ID = {};
@@ -819,6 +839,15 @@
   var TREASURE_BY_CONTRIBUTION = {
     sect_crest: 60, legacy_sword: 90, spirit_robe: 110, thunder_seal: 85, danxia_gourd: 75
   };
+  // 洞府炼器：以灵石为骨、青元草为引，每件只可亲手炼成一次。
+  var FORGE_RECIPES = [
+    { id: "peachwood_sword", treasureId: "peachwood_sword", unlockStage: 2, stones: 160, herbs: 6 },
+    { id: "iron_heart_mirror", treasureId: "iron_heart_mirror", unlockStage: 5, stones: 360, herbs: 12 },
+    { id: "cloud_jade", treasureId: "cloud_jade", unlockStage: 9, stones: 900, herbs: 24 },
+    { id: "starlight_orb", treasureId: "starlight_orb", unlockStage: 12, stones: 2400, herbs: 45 }
+  ];
+  var FORGE_BY_ID = {};
+  FORGE_RECIPES.forEach(function (recipe) { FORGE_BY_ID[recipe.id] = recipe; });
 
   // 山外历练：地点战利品、寻宝底钱、冷却与机缘。
   var HUNT_LOOT = {
@@ -1112,6 +1141,7 @@
     now = nowMs(now);
     var state = {
       version: VERSION,
+      cultivating: true,
       createdAt: now,
       lastTick: now,
       realm: 0,
@@ -1382,6 +1412,8 @@
     var settings = raw.settings && typeof raw.settings === "object" ? raw.settings : {};
     state.settings.sound = typeof settings.sound === "boolean" ? settings.sound : true;
     state.settings.haptic = typeof settings.haptic === "boolean" ? settings.haptic : true;
+    // v1.5 及更早版本没有「是否正在修炼」字段；旧档默认仍在打坐。
+    state.cultivating = raw.cultivating === undefined ? true : raw.cultivating === true;
 
     // 若旧存档中的修为已超过当下境界需求，截在上限，避免「读数越限却点不了破境」。
     var req = getRequirement(state);
@@ -1617,11 +1649,15 @@
     var insightBase = (0.07 + 0.02 * realm) * Math.pow(1.115, realm);
     var cultivationPerSec = insightBase * insightPillMult * cultivationSpeed;
     var tapCultivation = 0.42 * Math.sqrt(tapQi) * insightPillMult * cultivationSpeed;
+    var cultivating = state.cultivating !== false;
     return {
+      cultivating: cultivating,
       tapQi: tapQi,
       qiPerSec: qiPerSec,
+      passiveQiPerSec: cultivating ? qiPerSec : 0,
       tapCultivation: tapCultivation,
       cultivationPerSec: cultivationPerSec,
+      passiveCultivationPerSec: cultivating ? cultivationPerSec : 0,
       realmQiMult: realmQiMult,
       qiPillMult: qiPillMult,
       insightPillMult: insightPillMult,
@@ -1720,15 +1756,16 @@
       return { offline: null, qi: 0, cultivation: 0 };
     }
     state.lastTick = now;
-    var offline = dt >= OFFLINE_MIN_SECONDS;
+    // 停功后不再自行聚气/悟道；停功期间的离线也不弹「闭关归来」。
+    var offline = dt >= OFFLINE_MIN_SECONDS && state.cultivating !== false;
     var effects = getEffects(state);
     var capSeconds = effects.offlineCapSeconds;
     var efficiency = offline ? effects.offlineEfficiency : 1;
     var appliedSeconds = offline ? Math.min(dt, capSeconds) : dt;
-    var qiGain = effects.qiPerSec * appliedSeconds * efficiency;
+    var qiGain = effects.passiveQiPerSec * appliedSeconds * efficiency;
     var req = getRequirement(state);
     var remainingCultivation = isFinite(req) ? Math.max(0, req - state.cultivation) : Infinity;
-    var cultivationGain = Math.min(remainingCultivation, effects.cultivationPerSec * appliedSeconds * efficiency);
+    var cultivationGain = Math.min(remainingCultivation, effects.passiveCultivationPerSec * appliedSeconds * efficiency);
     state.qi = Math.min(MAX_NUMBER, state.qi + qiGain);
     state.totalQi = Math.min(MAX_NUMBER, state.totalQi + qiGain);
     state.cultivation = Math.min(MAX_NUMBER, state.cultivation + cultivationGain);
@@ -1759,6 +1796,8 @@
   function tap(state, now) {
     now = nowMs(now);
     var time = sync(state, now);
+    var resumed = state.cultivating === false;
+    state.cultivating = true;
     var effects = getEffects(state);
     var req = getRequirement(state);
     var remaining = isFinite(req) ? Math.max(0, req - state.cultivation) : Infinity;
@@ -1774,9 +1813,28 @@
       ok: true,
       qi: qiGain,
       cultivation: cultivationGain,
+      resumed: resumed,
       capped: cultivationGain < effects.tapCultivation,
       offline: time.offline
     };
+  }
+
+  // 停功：先结算到此刻的灵息，再停止自行运转；外事成功后由包装层自动调用。
+  function stopCultivation(state, now) {
+    now = nowMs(now);
+    sync(state, now);
+    var was = state.cultivating !== false;
+    state.cultivating = false;
+    return { ok: true, wasCultivating: was, speed: getCultivationSpeed(state) };
+  }
+
+  // 续修：停功期间的空白不补算，从此刻起重续每息灵息。
+  function resumeCultivation(state, now) {
+    now = nowMs(now);
+    sync(state, now);
+    var was = state.cultivating !== false;
+    state.cultivating = true;
+    return { ok: true, resumed: !was, speed: getCultivationSpeed(state) };
   }
 
   function buyUpgrade(state, key, now) {
@@ -2161,6 +2219,59 @@
     return {
       ok: true, id: treasureId, item: item, name: item.name, cost: cost,
       contribution: state.sect.contribution, granted: granted
+    };
+  }
+
+  function getForgeInfo(state, recipeId) {
+    var recipe = FORGE_BY_ID[recipeId];
+    if (!recipe) return null;
+    var item = TREASURE_BY_ID[recipe.treasureId];
+    if (!item) return null;
+    var owned = state.treasures.owned.indexOf(recipe.treasureId) >= 0;
+    var unlocked = state.realm >= recipe.unlockStage;
+    var enoughStones = state.stones >= recipe.stones;
+    var enoughHerbs = state.herbs >= recipe.herbs;
+    return {
+      id: recipe.id,
+      recipe: recipe,
+      item: item,
+      name: item.name,
+      owned: owned,
+      unlocked: unlocked,
+      unlockStage: recipe.unlockStage,
+      enoughStones: enoughStones,
+      enoughHerbs: enoughHerbs,
+      canForge: !owned && unlocked && enoughStones && enoughHerbs
+    };
+  }
+
+  // 炼器：消耗灵石与青元草，把一件专属法器/宝物加入已得宝物（空佩位会自动装备）。
+  function forgeArtifact(state, recipeId, now) {
+    now = nowMs(now);
+    sync(state, now);
+    var info = getForgeInfo(state, recipeId);
+    if (!info) return { ok: false, reason: "unknown" };
+    var recipe = info.recipe;
+    if (info.owned) return { ok: false, reason: "owned", name: info.name, item: info.item };
+    if (!info.unlocked) {
+      return { ok: false, reason: "locked", unlockStage: info.unlockStage, name: info.name, item: info.item };
+    }
+    if (!info.enoughStones) {
+      return { ok: false, reason: "stones", cost: recipe.stones, have: state.stones, name: info.name, item: info.item };
+    }
+    if (!info.enoughHerbs) {
+      return { ok: false, reason: "herbs", cost: recipe.herbs, have: state.herbs, name: info.name, item: info.item };
+    }
+    state.stones -= recipe.stones;
+    state.herbs -= recipe.herbs;
+    var granted = grantTreasure(state, recipe.treasureId);
+    addJournal(state, "forge", "炼器 · " + info.name,
+      "以灵石 " + recipe.stones + "、青元草 " + recipe.herbs + " 入炉，火候三转，终成「" + info.name + "」。" + info.item.flavor,
+      now, "洞府 · 炼器");
+    return {
+      ok: true, id: recipe.id, treasureId: recipe.treasureId, item: info.item, name: info.name,
+      cost: { stones: recipe.stones, herbs: recipe.herbs },
+      stones: state.stones, herbs: state.herbs, granted: granted
     };
   }
 
@@ -2871,6 +2982,8 @@
     claimTask: claimTask,
     advanceTasks: advanceTasks,
     exchangeTreasure: exchangeTreasure,
+    getForgeInfo: getForgeInfo,
+    forgeArtifact: forgeArtifact,
     grantContribution: grantContribution,
     exploreAdventure: exploreAdventure,
     fightAdventureEncounter: fightAdventureEncounter,
@@ -2896,8 +3009,30 @@
     breakthrough: breakthrough,
     startTravel: startTravel,
     claimTravel: claimTravel,
+    stopCultivation: stopCultivation,
+    resumeCultivation: resumeCultivation,
     dismissGuide: dismissGuide
   };
+
+  // 成功做了一件「修炼外的事」后自动停功。失败的尝试（材料不足、冷却中等）不会停功。
+  [
+    "startTravel", "claimTravel",
+    "exploreAdventure", "trainAtLocation", "seekAtLocation", "fleeAdventure",
+    "fightAdventureEncounter", "challengeAdventure", "challengeSect",
+    "acceptTask", "claimTask", "exchangeTreasure",
+    "plantGarden", "harvestGarden", "tendGarden", "buyGardenUpgrade",
+    "craftPill", "craftBreakPill", "buildFormation", "forgeArtifact"
+  ].forEach(function (name) {
+    var original = Game[name];
+    if (typeof original !== "function") return;
+    Game[name] = function (state) {
+      var result = original.apply(null, arguments);
+      if (result && result.ok && state && state.cultivating !== undefined) {
+        state.cultivating = false;
+      }
+      return result;
+    };
+  });
 
   return {
     VERSION: VERSION,
@@ -2948,6 +3083,8 @@
     TREASURE_BY_SECT: TREASURE_BY_SECT,
     COMMON_TREASURE_IDS: COMMON_TREASURE_IDS,
     TREASURE_BY_CONTRIBUTION: TREASURE_BY_CONTRIBUTION,
+    FORGE_RECIPES: FORGE_RECIPES,
+    FORGE_BY_ID: FORGE_BY_ID,
     HUNT_LOOT: HUNT_LOOT,
     SEEK_STONES: SEEK_STONES,
     FORTUNE_CHANCE: FORTUNE_CHANCE,

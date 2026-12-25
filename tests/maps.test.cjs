@@ -136,7 +136,7 @@ test("v1.4 旧档迁移：v1.3 三战完成的地图视为已领初猎，未完�
 
   const migrated = Game.load(JSON.parse(JSON.stringify(s)), T0 + 100);
   assert.equal(migrated.version, engine.VERSION);
-  assert.equal(engine.VERSION, 5);
+  assert.equal(engine.VERSION, 6);
   assert.deepEqual(migrated.adventure.gifted, { qinglan: true, heishui: false, jianzhong: false, yunmeng: false, guixu: false, tianmen: false });
   assert.equal(migrated.adventure.progress, undefined, "不再保留副本三战进度");
   assert.equal(migrated.adventure.clears, undefined);

@@ -39,7 +39,7 @@ function wildNames(mapId) {
   return Game.getMapPool(MAP_BY_ID[mapId]).map((e) => e.name);
 }
 
-test("内容完整性：七门术法、十八件宝物、六张地图的妖兽池", () => {
+test("内容完整性：七门术法、二十二件宝物、六张地图的妖兽池", () => {
   assert.equal(ARTS.length, 7);
   assert.equal(ART_SLOTS, 2);
   assert.equal(new Set(ARTS.map((a) => a.id)).size, ARTS.length);
@@ -61,7 +61,7 @@ test("内容完整性：七门术法、十八件宝物、六张地图的妖兽�
   assert.equal(new Set(ARTS.map((a) => a.effect.kind)).size, kinds.length, "五种术法效果都应有实例");
 
   const allowBonuses = ["atkPct", "hpPct", "defenseFlat", "critAdd", "critDmgAdd", "dodgeAdd", "qiPct", "cultPct", "gardenYieldAdd", "spellPct", "regenPct"];
-  assert.equal(TREASURES.length, 18);
+  assert.equal(TREASURES.length, 22);
   assert.equal(new Set(TREASURES.map((t) => t.id)).size, TREASURES.length);
   for (const slot of TREASURE_SLOT_KEYS) assert.ok(TREASURE_SLOT_LABELS[slot]);
   for (const item of TREASURES) {
@@ -97,8 +97,17 @@ test("内容完整性：七门术法、十八件宝物、六张地图的妖兽�
     assert.ok(TREASURE_BY_ID[id] && price > 0);
     assert.equal(TREASURE_BY_ID[id].common, undefined, "贡献阁宝物不参与随机掉落");
   }
-  const sources = new Set(Object.values(TREASURE_BY_MAP).concat(Object.values(TREASURE_BY_SECT), COMMON_TREASURE_IDS, Object.keys(TREASURE_BY_CONTRIBUTION)));
-  assert.equal(sources.size, TREASURES.length, "每件宝物都应有来源（地图初猎、夺魁、贡献阁或凡品掉落）");
+  assert.equal(engine.FORGE_RECIPES.length, 4, "炼器应有四件可打造宝物");
+  for (const recipe of engine.FORGE_RECIPES) {
+    assert.ok(TREASURE_BY_ID[recipe.treasureId], "炼器宝物不存在：" + recipe.treasureId);
+    assert.equal(engine.FORGE_BY_ID[recipe.id], recipe);
+    assert.ok(recipe.unlockStage >= 0 && recipe.unlockStage < REALMS.length);
+    assert.ok(recipe.stones > 0 && recipe.herbs > 0);
+    assert.equal(TREASURE_BY_ID[recipe.treasureId].common, undefined, "炼器宝物不参与随机掉落");
+  }
+  const forgeIds = engine.FORGE_RECIPES.map((recipe) => recipe.treasureId);
+  const sources = new Set(Object.values(TREASURE_BY_MAP).concat(Object.values(TREASURE_BY_SECT), COMMON_TREASURE_IDS, Object.keys(TREASURE_BY_CONTRIBUTION), forgeIds));
+  assert.equal(sources.size, TREASURES.length, "每件宝物都应有来源（地图初猎、夺魁、贡献阁、炼器或凡品掉落）");
   for (const map of MAPS) {
     assert.ok(map.reward.stones > 0, map.id + " 初猎馈赠应奖励灵石");
     assert.ok(engine.HUNT_LOOT[map.id].stones > 0 && engine.SEEK_STONES[map.id] > 0);
@@ -535,7 +544,7 @@ test("旧档迁移：v1.2 存档补学术法、聚灵阵转入洞府，灵石/�
   delete old.arts;
   delete old.treasures;
   const migrated = Game.load(JSON.parse(JSON.stringify(old)), T0);
-  assert.equal(migrated.version, 5);
+  assert.equal(migrated.version, 6);
   assert.deepEqual(migrated.arts.learned, ["qi_blade", "spring_heal"], "按境界与旧档已完成的地图自动补学术法");
   assert.deepEqual(migrated.arts.equipped, ["qi_blade", "spring_heal"], "旧档无装配信息时填入空余术法栏");
   assert.deepEqual(migrated.treasures, { owned: [], equipped: { weapon: null, armor: null, accessory: null }, dropPity: 0 });

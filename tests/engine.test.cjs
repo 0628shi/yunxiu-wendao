@@ -317,6 +317,8 @@ test("灵田：炼气二层开启，三畦播种、成熟、收成并续种", ()
   const noop = Game.tendGarden(s, T0 + 30_000);
   assert.deepEqual({ harvested: noop.harvested, planted: noop.planted }, { harvested: 0, planted: 0 });
 
+  // 洞府外事会停功；若要验证闭关归来灵田提示，先回修行页续修。
+  assert.equal(Game.resumeCultivation(s, T0 + 30_000).ok, true);
   const ready = Game.sync(s, T0 + 120_000);
   assert.equal(ready.offline.readyPlots, 3);
   r = Game.tendGarden(s, T0 + 120_000);
@@ -348,6 +350,7 @@ test("灵田：春雨诀提高产量、有满级，离线成熟不会被自动�
   assert.equal(Game.buyGardenUpgrade(s, T0).reason, "max");
   const herbsBeforeOffline = s.herbs;
   Game.plantGarden(s, T0);
+  assert.equal(Game.resumeCultivation(s, T0).ok, true);
   const result = Game.sync(s, T0 + 5 * 60_000);
   assert.equal(result.offline.readyPlots, 3);
   assert.equal(s.herbs, herbsBeforeOffline, "成熟灵草需亲手采收");

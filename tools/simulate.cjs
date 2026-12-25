@@ -69,6 +69,8 @@ for (let s = 1; s <= totalSteps; s++) {
       acquire();
     }
   }
+  // 实际游戏中洞府外事会停功，需回修行页手动续修；本工具只做修炼节奏参考，假设修士每次都会立刻续修。
+  if (state.cultivating === false) Game.resumeCultivation(state, now);
   if (state.realm === REALMS.length - 1) break;
 }
 const elapsed = (Date.now() - started) / 1000;

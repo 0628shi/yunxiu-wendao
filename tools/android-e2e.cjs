@@ -146,9 +146,10 @@ async function breakthrough(cdp, expectedTitle) {
   return { title, reward, art };
 }
 
-async function allocate(cdp, attr, count) {
+async function allocate(cdp, attr, count, scope) {
+  const root = scope || "#adventureContent";
   for (let i = 0; i < count; i++) {
-    await click(cdp, `[data-action="allocate-attr"][data-attr="${attr}"]`);
+    await click(cdp, `${root} [data-action="allocate-attr"][data-attr="${attr}"]`);
     await sleep(140);
   }
 }
@@ -288,7 +289,7 @@ async function fightSect(cdp, expectedNames, titles) {
     await waitFor(cdp, "!!document.querySelector('.battle-modal')", 8000);
     await sleep(260);
     const fleeEnemy = await readText(cdp, "#battleIntroTitle");
-    assert(["赤尾小狐", "守谷山魈", "迷路月兔"].indexOf(fleeEnemy) >= 0, "首次探寻应随机遇到本卷野生妖物，实际 " + fleeEnemy);
+    assert(["赤尾小狐", "守谷山魈", "白面狐妖", "迷路月兔"].indexOf(fleeEnemy) >= 0, "首次探寻应随机遇到本卷四种野生妖物之一，实际 " + fleeEnemy);
     assert(await cdp.evaluate("!!document.querySelector('[data-action=\"fight-adventure\"]') && !!document.querySelector('[data-action=\"flee-adventure\"]')"),
       "遇怪弹层应提供「攻击」与「逃跑」按钮");
     await click(cdp, '[data-action="flee-adventure"]');
@@ -316,6 +317,10 @@ async function fightSect(cdp, expectedNames, titles) {
     // 猎杀、寻宝所得灵石足够布置一阶聚灵阵（80 灵石）；在洞府请自己布置。
     assert(finalState.stones >= 80, "寻宝与狩猎所得应至少够布置一阶聚灵阵，实际灵石 " + finalState.stones);
     await clickNav(cdp, "cave");
+    assert((await cdp.evaluate("document.querySelectorAll('[data-action=\"cave-mode\"]').length")) === 2,
+      "进洞府应先显示「修炼」与「炼器」两择");
+    await click(cdp, '[data-action="cave-mode"][data-mode="cultivation"]');
+    await sleep(320);
     assert(await cdp.evaluate("!!document.querySelector('[data-action=\"build-formation\"][data-method=\"self\"]:not(:disabled)')"),
       "一阶聚灵阵「自己布置」应可用（80 灵石、无境界门槛）");
     await click(cdp, '[data-action="build-formation"][data-method="self"]');
@@ -326,6 +331,17 @@ async function fightSect(cdp, expectedNames, titles) {
     assert((await readText(cdp, "[data-formation-bonus]")) === "+20%", "一阶聚灵阵应显示修炼速度加成 +20%");
     assert((await readText(cdp, "[data-formation-tag]")).indexOf("一阶聚灵阵") >= 0, "洞府应显示一阶聚灵阵");
     summary.checks.push("以自己布置方式建成一阶聚灵阵：消耗 80 灵石，修炼速度加成 +20%");
+    assert(afterFormation.cultivating === false, "布阵属于外事，成功后应停止修炼");
+    await cdp.evaluate("window.scrollTo(0,0)");
+    await clickNav(cdp, "practice");
+    const pausedUi = await cdp.evaluate("({ paused: document.querySelector('.hero-wrap').classList.contains('is-paused'), stateDisabled: document.querySelector('#meditationState').disabled, qiRate: document.querySelector('#resQiRate').textContent })");
+    assert(pausedUi.paused && !pausedUi.stateDisabled && pausedUi.qiRate.indexOf("+0") >= 0,
+      "停功后修行页应显示已停功、+0/息与可点击的继续修炼：" + JSON.stringify(pausedUi));
+    await click(cdp, "#meditationState");
+    await sleep(550);
+    const afterResume = await getState(cdp);
+    assert(afterResume.cultivating === true, "点「继续修炼」后应恢复自动聚气");
+    summary.checks.push("洞府布阵成功后修行页自动停功（+0/息、光点暂停），点继续修炼恢复；版本 1.6.0");
     summary.state = {
       taps: finalState.taps, realm: finalState.realm, trait: finalState.traits.id, attrs: finalState.attrs,
       adventure: afterFormation.adventure, arts: afterFormation.arts, treasures: afterFormation.treasures,
@@ -367,8 +383,7 @@ async function fightSect(cdp, expectedNames, titles) {
     const secondBreak = await breakthrough(cdp, "炼气三层");
     const afterBreak = await getState(cdp);
     assert(afterBreak.realm === 2 && afterBreak.attrs.free === before.attrs.free + 2, "二破后应为炼气三层且未分配点比先前多 2 点");
-    await clickNav(cdp, "adventure");
-    await click(cdp, '[data-action="adventure-mode"][data-mode="sect"]');
+    await clickNav(cdp, "sect");
     await sleep(380);
     assert((await cdp.evaluate("document.querySelectorAll('.sect-task').length")) === 5, "宗门默认应显示五件任务");
     assert((await readText(cdp, ".sect-rank-card")).indexOf("记名弟子") >= 0, "初入宗门大比前应为记名弟子");
@@ -377,9 +392,12 @@ async function fightSect(cdp, expectedNames, titles) {
     assert((await cdp.evaluate("document.querySelectorAll('[data-sect-card]').length")) === 5, "宗门大比应显示五座擂台");
     const pointsToAllocate = afterBreak.attrs.free;
     const physAdd = Math.floor(pointsToAllocate / 3);
+    await clickNav(cdp, "character");
     for (let i = 0; i < pointsToAllocate; i++) {
-      await allocate(cdp, i < physAdd ? "physique" : "spirit", 1);
+      await allocate(cdp, i < physAdd ? "physique" : "spirit", 1, "#characterContent");
     }
+    await clickNav(cdp, "sect");
+    await sleep(320);
     const beforeFight = await getState(cdp);
     assert(beforeFight.attrs.free === 0 && beforeFight.attrs.physique === before.attrs.physique + physAdd && beforeFight.attrs.spirit === before.attrs.spirit + pointsToAllocate - physAdd,
       "宗门加点应生效：" + JSON.stringify(beforeFight.attrs));
@@ -391,8 +409,9 @@ async function fightSect(cdp, expectedNames, titles) {
     assert(finalState.treasures.owned.indexOf("outer_jade_token") >= 0, "外门夺魁应获得外门青玉令");
     assert(finalState.sect.contribution === 32 && finalState.sect.earnedContribution === 32,
       "外门三连胜（每胜 +4 贡献）并首夺魁（+20）应累计 32 贡献：" + JSON.stringify(finalState.sect));
-    const headText = await readText(cdp, ".adventurer-head");
-    assert(headText.indexOf("外门魁首") >= 0, "夺魁后角色称号应更新为外门魁首");
+    // 历练页可能停留在云游子页；人物页的档案头始终由 renderAll 重建，用其核对称号。
+    const headText = await readText(cdp, ".character-card .profile-head");
+    assert(headText && headText.indexOf("外门魁首") >= 0, "夺魁后人物页称号应更新为外门魁首");
     assert((await cdp.evaluate("document.querySelector('.sect-rank-card').getAttribute('data-sect-rank')")) === "outer",
       "外门夺魁后弟子品阶应晋升外门弟子");
     const overflow = await cdp.evaluate("document.documentElement.scrollWidth - innerWidth");

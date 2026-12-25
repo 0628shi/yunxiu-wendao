@@ -71,7 +71,7 @@ test("脚本语法有效，浏览器与 Node 都能加载核心模块", () => {
   assert.doesNotThrow(() => new Function(appJs), "app.js 语法");
   assert.doesNotThrow(() => new Function(engineJs), "engine.js 语法");
   const api = require(path.join(web, "engine.js"));
-  for (const name of ["createState", "load", "tap", "sync", "buyUpgrade", "breakthrough", "tendGarden", "craftPill", "startTravel", "claimTravel"]) {
+  for (const name of ["createState", "load", "tap", "sync", "buyUpgrade", "breakthrough", "tendGarden", "craftPill", "startTravel", "claimTravel", "stopCultivation", "resumeCultivation", "forgeArtifact", "getForgeInfo"]) {
     assert.equal(typeof api.Game[name], "function", "缺少 Game." + name);
   }
 });
@@ -89,7 +89,7 @@ test("界面动作都有处理分支；五个页签的入口和容器对应", ()
   const handled = new Set([...appJs.matchAll(/case "([a-z-]+)":/g)].map((m) => m[1]));
   // data-action 的按钮若由属性选择器动态匹配，也同样在 switch 中处理。
   for (const action of actions) assert.ok(handled.has(action), `动作 ${action} 没有处理分支`);
-  for (const tab of ["practice", "scrolls", "cave", "travel", "adventure"]) {
+  for (const tab of ["practice", "character", "cave", "sect", "adventure"]) {
     assert.ok(html.includes(`data-page="${tab}"`), "缺少页面 " + tab);
     assert.ok(html.includes(`data-tab="${tab}"`), "缺少导航 " + tab);
   }
@@ -133,21 +133,64 @@ test("首页主视觉：修士盘膝打坐，灵气流带与光点不断向丹�
   assert.match(appJs, /function initHeroQi\(/);
   assert.match(appJs, /function startQiFlow\(/);
   assert.match(appJs, /window\.requestAnimationFrame\(qiFlowStep\)/);
-  assert.match(appJs, /if \(name === "practice"\) startQiFlow\(\)/);
+  assert.match(appJs, /if \(name === "practice" && app\.state\.cultivating !== false\) startQiFlow\(\)/);
   assert.match(appJs, /document\.addEventListener\("visibilitychange"/);
 });
 
-test("版本号一致：APP_VERSION、package、Android 与构建脚本同为 1.5.0", () => {
+test("v1.6 页面结构：人物独立成页含功法，宗门独立，洞府先选修炼或炼器", () => {
+  assert.match(html, /data-page="character"[\s\S]*?id="characterContent"/);
+  assert.match(html, /data-page="sect"[\s\S]*?id="sectContent"/);
+  assert.match(appJs, /function buildCharacter\(/);
+  assert.match(appJs, /function buildSect\(/);
+  assert.match(appJs, /id: "techniques", label: "功法"/);
+  assert.match(appJs, /data-action="panel-tab" data-tab="/);
+  assert.match(appJs, /data-action="switch-tab" data-tab="character"/);
+  assert.doesNotMatch(html, /data-page="scrolls"/, "旧功法页不再是独立页");
+  assert.doesNotMatch(html, /data-page="travel"/, "云游并入历练页");
+  assert.doesNotMatch(html, /data-action="switch-tab" data-tab="scrolls"/);
+  assert.doesNotMatch(html, /data-action="switch-tab" data-tab="travel"/);
+  assert.doesNotMatch(appJs, /data-mode="sect"/);
+  assert.match(html, /data-action="switch-tab" data-tab="character"[\s\S]*?<span>人物<\/span>/);
+  assert.match(html, /data-action="switch-tab" data-tab="sect"[\s\S]*?<span>宗门<\/span>/);
+  assert.match(appJs, /data-action="adventure-mode"/);
+  assert.match(appJs, /id: "travel", label: "云游"/);
+  assert.match(appJs, /data-action="cave-mode" data-mode="cultivation"/);
+  assert.match(appJs, /data-action="cave-mode" data-mode="forge"/);
+  assert.match(appJs, /function setCaveMode\(/);
+  assert.match(appJs, /if \(name === "cave" && previous !== "cave"\) app\.caveMode = "choose"/);
+  assert.match(appJs, /data-forge-card="/);
+  assert.match(appJs, /data-action="forge-artifact"/);
+  assert.doesNotMatch(appJs, /openProfileModal|profile-modal/);
+});
+
+test("v1.6 停功逻辑：外事包装、被动速率与首页续修入口存在", () => {
+  assert.match(engineJs, /passiveQiPerSec: cultivating \? qiPerSec : 0/);
+  assert.match(engineJs, /passiveCultivationPerSec: cultivating \? cultivationPerSec : 0/);
+  assert.match(engineJs, /function stopCultivation\(state, now\)/);
+  assert.match(engineJs, /function resumeCultivation\(state, now\)/);
+  assert.match(engineJs, /var offline = dt >= OFFLINE_MIN_SECONDS && state\.cultivating !== false/);
+  assert.match(engineJs, /"startTravel", "claimTravel"/);
+  assert.match(engineJs, /"craftPill", "craftBreakPill", "buildFormation", "forgeArtifact"/);
+  assert.match(engineJs, /result && result\.ok && state && state\.cultivating !== undefined/);
+  assert.match(html, /id="meditationState"/);
+  assert.match(html, /data-action="resume-cultivation"/);
+  assert.match(appJs, /case "resume-cultivation": doResumeCultivation\(\)/);
+  assert.match(appJs, /heroWrap\.classList\.toggle\("is-paused", !cultivating\)/);
+  assert.match(css, /\.hero-wrap\.is-paused \.qi-flow \{ display: none; \}/);
+  assert.match(css, /\.meditation-state\.is-paused/);
+});
+
+test("版本号一致：APP_VERSION、package、Android 与构建脚本同为 1.6.0", () => {
   const pkg = JSON.parse(read("package.json"));
   const gradle = read("app/build.gradle.kts");
   const script = read("scripts/build-apk.ps1");
   const appVersion = (appJs.match(/var APP_VERSION = "([^"]+)"/) || [])[1];
-  assert.equal(pkg.version, "1.5.0");
-  assert.equal(appVersion, "1.5.0", "app.js 的版本号必须随包版本更新");
-  assert.match(gradle, /versionCode = 6\b/);
-  assert.match(gradle, /versionName = "1\.5\.0"/);
-  assert.match(activity, /return "1\.5\.0";/);
-  assert.match(script, /\$version = "1\.5\.0"/);
+  assert.equal(pkg.version, "1.6.0");
+  assert.equal(appVersion, "1.6.0", "app.js 的版本号必须随包版本更新");
+  assert.match(gradle, /versionCode = 7\b/);
+  assert.match(gradle, /versionName = "1\.6\.0"/);
+  assert.match(activity, /return "1\.6\.0";/);
+  assert.match(script, /\$version = "1\.6\.0"/);
 });
 
 test("发布资产：许可证、说明和构建包装器就位", () => {
